@@ -254,6 +254,7 @@ defmodule EmailProviderWeb.Router do
 
     get "/messages", ConsoleController, :messages
     get "/messages/:id", ConsoleController, :message
+    post "/messages/:id/reply", ConsoleController, :reply
 
     get "/account", ConsoleController, :account
     post "/account/keys", ConsoleController, :create_key

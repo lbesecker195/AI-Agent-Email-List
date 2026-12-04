@@ -596,6 +596,131 @@ defmodule EmailProvider.Mail do
     end
   end
 
+  # -- replies -------------------------------------------------------------
+
+  @doc """
+  What a reply to `message` starts out as, before the person edits it.
+
+  An inbound message is answered from the address it was sent to, and goes to
+  its `Reply-To` if it had one, else to its sender. An outbound message is
+  followed up from the same sender to the same recipients. The body is the
+  original, quoted, below room to write.
+
+  `"from"` is nil when an inbound message reached the domain without naming
+  one of its addresses (a Bcc, a forward); the person has to choose one.
+  """
+  @spec reply_draft(Message.t()) :: map()
+  def reply_draft(%Message{domain: %Domain{} = domain} = message) do
+    %{
+      "from" => reply_from(message, domain),
+      "to" => reply_to(message),
+      "subject" => reply_subject(message.subject),
+      "text" => "\n\n" <> quote_original(message)
+    }
+  end
+
+  @doc """
+  Send a reply to `message` through the ordinary send pipeline.
+
+  The only thing a reply adds to a send is threading: `In-Reply-To` and
+  `References`, so the recipient's client files it under the original rather
+  than starting a new conversation. Screening, suppressions and warmup apply
+  exactly as they would to any other message.
+
+  The message must belong to `user`; the pattern refuses anything else rather
+  than trusting the caller to have checked.
+  """
+  @spec send_reply(User.t(), Message.t(), map()) ::
+          {:ok, [Message.t()]} | {:error, atom(), term()}
+  def send_reply(
+        %User{id: user_id} = user,
+        %Message{user_id: user_id, domain: %Domain{} = domain} = message,
+        params
+      ) do
+    send_message(user, domain, Map.merge(params, threading_headers(message)))
+  end
+
+  defp reply_from(%Message{direction: "outbound", sender: sender}, _domain), do: sender
+
+  defp reply_from(%Message{} = message, %Domain{name: name}) do
+    (message.recipients ++ message.cc)
+    |> Enum.map(&Suppressions.extract_address/1)
+    |> Enum.find(fn address ->
+      host = address |> String.split("@") |> List.last() |> String.downcase()
+      host == name or String.ends_with?(host, "." <> name)
+    end)
+  end
+
+  defp reply_to(%Message{direction: "outbound", recipients: recipients}),
+    do: Enum.join(recipients, ", ")
+
+  defp reply_to(%Message{} = message) do
+    case header(message, "reply-to") do
+      value when is_binary(value) and value != "" -> value
+      _ -> message.sender
+    end
+  end
+
+  defp reply_subject(subject) do
+    subject = String.trim(subject || "")
+
+    cond do
+      subject =~ ~r/^re:/i -> subject
+      subject == "" -> "Re:"
+      true -> "Re: " <> subject
+    end
+  end
+
+  defp quote_original(%Message{} = message) do
+    body = message.body_text || strip_html(message.body_html) || ""
+    date = Calendar.strftime(message.inserted_at, "%a, %d %b %Y at %H:%M UTC")
+
+    quoted =
+      body
+      |> String.replace("\r\n", "\n")
+      |> String.trim_trailing()
+      |> String.split("\n")
+      |> Enum.map_join("\n", fn
+        "" -> ">"
+        line -> "> " <> line
+      end)
+
+    "On #{date}, #{message.sender} wrote:\n#{quoted}"
+  end
+
+  # An inbound message's headers came from a stranger. The parser has already
+  # unfolded them onto one line, but a reply puts them back on the wire, so any
+  # stray line break is removed here rather than trusted to be absent.
+  defp threading_headers(%Message{rfc_message_id: id} = message)
+       when is_binary(id) and id != "" do
+    id = id |> one_line() |> bracketed()
+
+    references =
+      case header(message, "references") do
+        value when is_binary(value) and value != "" -> one_line(value) <> " " <> id
+        _ -> id
+      end
+
+    %{"h:In-Reply-To" => id, "h:References" => references}
+  end
+
+  defp threading_headers(_message), do: %{}
+
+  defp bracketed("<" <> _ = id), do: id
+  defp bracketed(id), do: "<#{id}>"
+
+  defp one_line(value), do: value |> String.replace(~r/\s+/, " ") |> String.trim()
+
+  # Inbound headers are stored lowercased; outbound ones as the caller spelled
+  # them. Look up by name either way.
+  defp header(%Message{headers: headers}, name) when is_map(headers) do
+    Enum.find_value(headers, fn {key, value} ->
+      if String.downcase(to_string(key)) == name, do: value
+    end)
+  end
+
+  defp header(_message, _name), do: nil
+
   @doc "Events for a domain, newest first, with the filters the events API exposes."
   def list_events(%Domain{id: id}, filters \\ %{}) do
     limit = filters |> Map.get("limit", "100") |> to_string() |> String.to_integer() |> min(300)

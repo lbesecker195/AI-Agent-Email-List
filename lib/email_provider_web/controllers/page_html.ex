@@ -101,7 +101,7 @@ defmodule EmailProviderWeb.PageHTML do
       volume gets filtered. Both are explained in
       <a href="/llms.txt"><code>/llms.txt</code></a>.</p>
       
-#{read_section()}
+    #{read_section()}
 
       <footer>
         Maintained by Logan Besecker &middot;
@@ -113,12 +113,18 @@ defmodule EmailProviderWeb.PageHTML do
     """
   end
 
+  # Articles are compiled in, so the type checker knows today's list is never
+  # empty and would flag a `[] ->` clause as unreachable, which fails
+  # `mix precommit`. The empty case still matters the day the directory is, so
+  # it is asked as a question rather than matched as a pattern.
   defp read_section do
-    case EmailProviderWeb.Articles.all() do
-      [] ->
+    articles = EmailProviderWeb.Articles.all()
+
+    case Enum.empty?(articles) do
+      true ->
         ""
 
-      articles ->
+      false ->
         items =
           Enum.map_join(articles, "\n", fn article ->
             href = "/" <> escape(article.slug)

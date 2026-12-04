@@ -166,20 +166,18 @@ defmodule EmailProviderWeb.Articles do
 
   @articles_dir Path.join(:code.priv_dir(:email_provider), "articles")
 
-  @md_files (
-    case File.ls(@articles_dir) do
-      {:ok, entries} ->
-        entries
-        |> Enum.filter(&String.ends_with?(&1, ".md"))
-        # Outline drafts live alongside finished copy in the SEO workspace;
-        # they should never ship as public pages.
-        |> Enum.reject(&String.contains?(&1, "outline"))
-        |> Enum.sort()
+  @md_files (case File.ls(@articles_dir) do
+               {:ok, entries} ->
+                 entries
+                 |> Enum.filter(&String.ends_with?(&1, ".md"))
+                 # Outline drafts live alongside finished copy in the SEO workspace;
+                 # they should never ship as public pages.
+                 |> Enum.reject(&String.contains?(&1, "outline"))
+                 |> Enum.sort()
 
-      {:error, _} ->
-        []
-    end
-  )
+               {:error, _} ->
+                 []
+             end)
 
   for file <- @md_files do
     @external_resource Path.join(@articles_dir, file)

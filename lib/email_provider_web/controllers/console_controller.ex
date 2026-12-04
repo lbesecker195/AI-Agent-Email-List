@@ -173,9 +173,49 @@ defmodule EmailProviderWeb.ConsoleController do
         conn |> put_flash(:error, "Message not found.") |> redirect(to: "/messages")
 
       message ->
-        render(conn, :message, message: message)
+        # Test mode starts ticked, as it does on the send page: a first click
+        # of Send should not be the one that spends real allowance.
+        render_message(conn, message, Map.put(Mail.reply_draft(message), "test_mode", "yes"))
     end
   end
+
+  def reply(conn, %{"id" => id} = params) do
+    user = conn.assigns.current_user
+
+    case Mail.get_user_message(user, id) do
+      nil ->
+        conn |> put_flash(:error, "Message not found.") |> redirect(to: "/messages")
+
+      message ->
+        case Mail.send_reply(user, message, send_params(params)) do
+          {:ok, [reply | _] = messages} ->
+            conn
+            |> put_flash(:info, replied_message(params, messages))
+            |> redirect(to: "/messages/#{reply.id}")
+
+          {:error, _reason, details} ->
+            conn
+            |> put_flash(:error, explain(details))
+            |> render_message(message, Map.take(params, ~w(from to subject text test_mode)))
+        end
+    end
+  end
+
+  # The reply form is drawn whether or not the domain can send, so the page
+  # says why it cannot rather than leaving the person to wonder where it went.
+  defp render_message(conn, message, draft) do
+    render(conn, :message,
+      message: message,
+      draft: draft,
+      can_reply: Domains.sendable?(message.domain)
+    )
+  end
+
+  defp replied_message(%{"test_mode" => "yes"}, _messages),
+    do: "Reply accepted in test mode. Nothing was sent, and no daily allowance was used."
+
+  defp replied_message(_params, _messages),
+    do: "Reply queued. Delivery outcome appears below."
 
   # -- account -------------------------------------------------------------
 

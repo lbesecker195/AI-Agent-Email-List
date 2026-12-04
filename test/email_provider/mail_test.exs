@@ -529,4 +529,124 @@ defmodule EmailProvider.MailTest do
       assert message.variables["customer_id"] == 42
     end
   end
+
+  defp inbound(domain, attrs \\ %{}) do
+    {:ok, message} =
+      Mail.receive_message(
+        domain,
+        Map.merge(
+          %{
+            sender: "Pat <pat@partner.test>",
+            recipients: ["Support <support@#{domain.name}>"],
+            subject: "Question",
+            text: "First line.\n\nSecond line.",
+            message_id: "<orig-1@partner.test>",
+            headers: %{}
+          },
+          attrs
+        )
+      )
+
+    message
+  end
+
+  defp loaded(user, message), do: Mail.get_user_message(user, message.id)
+
+  describe "replies" do
+    test "answer inbound mail from the address it was sent to", %{user: user, domain: domain} do
+      draft = Mail.reply_draft(loaded(user, inbound(domain)))
+
+      assert draft["from"] == "support@#{domain.name}"
+      assert draft["to"] == "Pat <pat@partner.test>"
+      assert draft["subject"] == "Re: Question"
+      assert draft["text"] =~ "pat@partner.test> wrote:"
+      assert draft["text"] =~ "> First line.\n>\n> Second line."
+      # Room to write above the quote, rather than the cursor landing in it.
+      assert String.starts_with?(draft["text"], "\n\n")
+    end
+
+    test "honour Reply-To over the sender", %{user: user, domain: domain} do
+      message = inbound(domain, %{headers: %{"reply-to" => "help@partner.test"}})
+
+      assert Mail.reply_draft(loaded(user, message))["to"] == "help@partner.test"
+    end
+
+    test "accept a recipient at a subdomain, and leave from blank when there is none",
+         %{user: user, domain: domain} do
+      sub = inbound(domain, %{recipients: ["ops@eu.#{domain.name}"]})
+      assert Mail.reply_draft(loaded(user, sub))["from"] == "ops@eu.#{domain.name}"
+
+      # Reached the domain without naming one of its addresses: a Bcc, a forward.
+      blind = inbound(domain, %{recipients: ["someone@elsewhere.test"]})
+      assert Mail.reply_draft(loaded(user, blind))["from"] == nil
+    end
+
+    test "follow up outbound mail to the same people, without stacking Re:",
+         %{user: user, domain: domain} do
+      {:ok, [sent]} =
+        Mail.send_message(
+          user,
+          domain,
+          send_params(domain, %{
+            "to" => "a@elsewhere.test, b@elsewhere.test",
+            "subject" => "RE: Hi"
+          })
+        )
+
+      draft = Mail.reply_draft(loaded(user, sent))
+
+      assert draft["from"] == "sender@#{domain.name}"
+      assert draft["to"] == "a@elsewhere.test, b@elsewhere.test"
+      assert draft["subject"] == "RE: Hi"
+    end
+
+    test "thread the reply under the original", %{user: user, domain: domain} do
+      message =
+        inbound(domain, %{
+          message_id: "orig-2@partner.test",
+          headers: %{"references" => "<root@partner.test>\r\n <mid@partner.test>"}
+        })
+
+      {:ok, [reply]} =
+        Mail.send_reply(user, loaded(user, message), %{
+          "from" => "support@#{domain.name}",
+          "to" => message.sender,
+          "subject" => "Re: Question",
+          "text" => "Answer.",
+          "o:testmode" => "yes"
+        })
+
+      assert reply.direction == "outbound"
+      assert reply.recipients == ["Pat <pat@partner.test>"]
+      # A bare id gains its angle brackets; a folded References header is
+      # flattened onto one line before it goes back out on the wire.
+      assert reply.headers["In-Reply-To"] == "<orig-2@partner.test>"
+
+      assert reply.headers["References"] ==
+               "<root@partner.test> <mid@partner.test> <orig-2@partner.test>"
+
+      rendered = EmailProvider.Delivery.Mime.render(reply)
+      assert rendered =~ "In-Reply-To: <orig-2@partner.test>\r\n"
+    end
+
+    test "go through the same checks as any send", %{user: user, domain: domain} do
+      message = loaded(user, inbound(domain))
+
+      assert {:error, :forbidden_sender, _} =
+               Mail.send_reply(user, message, %{
+                 "from" => "me@not-yours.test",
+                 "to" => "pat@partner.test",
+                 "text" => "Answer."
+               })
+    end
+
+    test "refuse a message that belongs to somebody else", %{user: user, domain: domain} do
+      message = loaded(user, inbound(domain))
+      stranger = user_fixture()
+
+      assert_raise FunctionClauseError, fn ->
+        Mail.send_reply(stranger, message, %{"from" => "x@#{domain.name}", "text" => "hi"})
+      end
+    end
+  end
 end

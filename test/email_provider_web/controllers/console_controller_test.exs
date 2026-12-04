@@ -361,6 +361,121 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
     end
   end
 
+  describe "replying" do
+    setup %{conn: conn} do
+      user = account()
+      domain = domain_fixture(user)
+
+      {:ok, message} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "someone@elsewhere.test",
+          recipients: ["me@#{domain.name}"],
+          subject: "Can you help?",
+          text: "Original question.",
+          message_id: "<question-1@elsewhere.test>"
+        })
+
+      %{conn: sign_in(conn, user), user: user, domain: domain, message: message}
+    end
+
+    test "the message page offers a reply already addressed", %{
+      conn: conn,
+      domain: domain,
+      message: message
+    } do
+      body = conn |> get("/messages/#{message.id}") |> html_response(200)
+
+      assert body =~ ~s(action="/messages/#{message.id}/reply")
+      assert body =~ ~s(value="me@#{domain.name}")
+      assert body =~ ~s(value="someone@elsewhere.test")
+      assert body =~ "Re: Can you help?"
+      assert body =~ "&gt; Original question."
+    end
+
+    test "sends, threads, and lands on the reply", %{conn: conn, domain: domain, message: message} do
+      conn =
+        post(conn, "/messages/#{message.id}/reply", %{
+          "from" => "me@#{domain.name}",
+          "to" => "someone@elsewhere.test",
+          "subject" => "Re: Can you help?",
+          "text" => "Here is the answer.",
+          "test_mode" => "yes"
+        })
+
+      "/messages/" <> reply_id = redirected_to(conn)
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Nothing was sent"
+
+      reply = EmailProvider.Repo.get!(EmailProvider.Mail.Message, reply_id)
+      assert reply.direction == "outbound"
+      assert reply.recipients == ["someone@elsewhere.test"]
+      assert reply.body_text == "Here is the answer."
+      assert reply.headers["In-Reply-To"] == "<question-1@elsewhere.test>"
+    end
+
+    test "a refused reply comes back with what was typed", %{conn: conn, message: message} do
+      conn =
+        post(conn, "/messages/#{message.id}/reply", %{
+          "from" => "me@not-my-domain.test",
+          "to" => "someone@elsewhere.test",
+          "text" => "Words worth keeping."
+        })
+
+      body = html_response(conn, 200)
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "'from' must be an address at"
+      assert body =~ "Words worth keeping."
+      assert body =~ ~s(value="me@not-my-domain.test")
+    end
+
+    test "an unverified domain says why it cannot reply", %{user: user} do
+      domain = domain_fixture(user, %{verified: false})
+
+      {:ok, message} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "someone@elsewhere.test",
+          recipients: ["me@#{domain.name}"],
+          subject: "Early",
+          text: "Before DNS."
+        })
+
+      body = build_conn() |> sign_in(user) |> get("/messages/#{message.id}") |> html_response(200)
+
+      assert body =~ "cannot send a reply yet"
+      refute body =~ "/messages/#{message.id}/reply"
+    end
+
+    test "a disabled domain says so rather than asking for DNS", %{
+      user: user,
+      domain: domain,
+      message: message
+    } do
+      domain
+      |> EmailProvider.Domains.Domain.changeset(%{state: "disabled"})
+      |> EmailProvider.Repo.update!()
+
+      body = build_conn() |> sign_in(user) |> get("/messages/#{message.id}") |> html_response(200)
+
+      assert body =~ "is disabled, so it cannot send a reply"
+      refute body =~ "is not verified"
+      refute body =~ "/messages/#{message.id}/reply"
+    end
+
+    test "cannot reply to another account's message", %{message: message} do
+      conn =
+        build_conn()
+        |> sign_in(account())
+        |> post("/messages/#{message.id}/reply", %{
+          "from" => "x@elsewhere.test",
+          "to" => "someone@elsewhere.test",
+          "text" => "Hijack."
+        })
+
+      assert redirected_to(conn) == "/messages"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "not found"
+
+      refute EmailProvider.Repo.get_by(EmailProvider.Mail.Message, body_text: "Hijack.")
+    end
+  end
+
   describe "api keys" do
     setup %{conn: conn} do
       user = account()
@@ -401,7 +516,20 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
                "#{path} has an unprotected form"
       end
 
-      for path <- ["/domains", "/send", "/account", "/domains/#{domain.name}"] do
+      {:ok, message} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "someone@elsewhere.test",
+          recipients: ["me@#{domain.name}"],
+          text: "hi"
+        })
+
+      for path <- [
+            "/domains",
+            "/send",
+            "/account",
+            "/domains/#{domain.name}",
+            "/messages/#{message.id}"
+          ] do
         assert authed |> recycle() |> sign_in(user) |> get(path) |> html_response(200) =~
                  "_csrf_token",
                "#{path} has an unprotected form"
