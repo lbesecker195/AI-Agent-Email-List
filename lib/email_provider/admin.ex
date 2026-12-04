@@ -180,6 +180,54 @@ defmodule EmailProvider.Admin do
     )
   end
 
+  @doc """
+  Every registered domain, with the mail it has moved and its daily average.
+
+  "Sent" is outbound messages accepted for delivery, test mode excluded: a
+  test-mode message runs the pipeline but never leaves, so counting it would
+  flatter a domain that has only ever been tried out. One message to several
+  recipients counts once — this is a count of messages, not of envelopes,
+  which is what the warmup ladder's `lifetime_sent` measures instead.
+
+  The averages are over every calendar day since the domain was added, the day
+  it was added included, so a domain added today divides by one rather than by
+  zero, and a domain that went quiet a month ago drifts down rather than
+  holding its old rate.
+
+  One grouped pass over `messages`, like `busiest_domains/1`, and unbounded on
+  purpose: the point of this view is that nothing is left off it.
+  """
+  def domain_activity(today \\ Date.utc_today()) do
+    Repo.all(
+      from d in Domain,
+        join: u in User,
+        on: u.id == d.user_id,
+        left_join: m in Message,
+        on: m.domain_id == d.id,
+        group_by: [d.id, u.id],
+        order_by: [desc: count(m.id), asc: d.name],
+        select: %{
+          name: d.name,
+          state: d.state,
+          owner: u.email,
+          added: d.inserted_at,
+          sent: filter(count(m.id), m.direction == "outbound" and m.test_mode == false),
+          received: filter(count(m.id), m.direction == "inbound"),
+          test_mode: filter(count(m.id), m.test_mode == true),
+          last_message_at: max(m.inserted_at)
+        }
+    )
+    |> Enum.map(fn row ->
+      days = max(Date.diff(today, DateTime.to_date(row.added)) + 1, 1)
+
+      Map.merge(row, %{
+        days: days,
+        sent_per_day: Float.round(row.sent / days, 2),
+        received_per_day: Float.round(row.received / days, 2)
+      })
+    end)
+  end
+
   @doc "Newest accounts, with what they have actually done."
   def recent_accounts(limit \\ 15) do
     Repo.all(

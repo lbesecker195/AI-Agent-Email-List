@@ -220,12 +220,14 @@ defmodule EmailProviderWeb.Router do
     pipe_through :public
 
     get "/", AdminController, :index
+    get "/domains", AdminController, :domains
   end
 
   scope "/admin", EmailProviderWeb do
     pipe_through :admin
 
     get "/stats", AdminController, :stats
+    get "/domains/stats", AdminController, :domain_stats
   end
 
   # -- the browser console -------------------------------------------------

@@ -21,10 +21,30 @@ defmodule EmailProviderWeb.AdminHTML do
 
   Long textual lists — busiest domains, newest accounts — are tables. Past a
   handful of classes a table beats any chart.
+
+  ## Two views, one shell
+
+  `/admin` is the overview; `/admin/domains` lists every registered domain with
+  the mail it has sent and received and its daily averages. They share the
+  styles, the token gate and the small DOM helpers, and differ only in which
+  endpoint they read and how they draw it. The token lives in sessionStorage
+  under one key, so opening one view after the other does not ask again.
+
+  The domains view is a single sortable, filterable table rather than tiles or
+  bars: it is the one place nothing is left off, and the questions put to it —
+  who is sending the most, who has never sent, who went quiet — are answered by
+  sorting a column, not by reading a chart.
   """
 
-  @doc "The dashboard shell."
-  def index do
+  @doc "The overview shell."
+  def index, do: shell(:overview)
+
+  @doc "The every-domain shell."
+  def domains, do: shell(:domains)
+
+  # Nothing interpolated below comes from a request or the database; every
+  # value is a constant chosen by the view, so plain string building is safe.
+  defp shell(view) do
     """
     <!doctype html>
     <html lang="en">
@@ -32,8 +52,67 @@ defmodule EmailProviderWeb.AdminHTML do
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex">
-    <title>Agent Email List — operator</title>
+    <title>Agent Email List — #{title(view)}</title>
     <style>
+    #{css()}
+    </style>
+    </head>
+    <body>
+    <main#{if view == :domains, do: ~s( class="wide"), else: ""}>
+      <nav class="tabs" aria-label="Operator views">
+        <a href="/admin"#{current(view, :overview)}>Overview</a>
+        <a href="/admin/domains"#{current(view, :domains)}>Domains</a>
+      </nav>
+
+      <h1>#{heading(view)}</h1>
+      <p class="sub">#{subheading(view)}</p>
+
+      <div id="message" class="msg" hidden></div>
+
+      <section id="gate">
+        <form id="form-token">
+          <label for="token">Admin token</label>
+          <input id="token" type="password" autocomplete="off" required>
+          <button type="submit">Open</button>
+        </form>
+        <p class="caveat">Set as <code>ADMIN_TOKEN</code> in the environment file.
+        With none set the dashboard stays closed rather than open.</p>
+      </section>
+
+      <section id="dash" hidden></section>
+    </main>
+
+    <script>
+    (function () {
+      "use strict";
+      var ENDPOINT = "#{endpoint(view)}";
+    #{helpers_js()}
+    #{render_js(view)}
+    #{gate_js()}
+    })();
+    </script>
+    </body>
+    </html>
+    """
+  end
+
+  defp title(:overview), do: "operator"
+  defp title(:domains), do: "domains"
+
+  defp heading(:overview), do: "Operator"
+  defp heading(:domains), do: "Domains"
+
+  defp subheading(:overview), do: "Every account on this service."
+  defp subheading(:domains), do: "Every domain registered, and the mail it moves."
+
+  defp endpoint(:overview), do: "/admin/stats"
+  defp endpoint(:domains), do: "/admin/domains/stats"
+
+  defp current(view, view), do: ~s( aria-current="page")
+  defp current(_view, _other), do: ""
+
+  defp css do
+    """
       :root {
         color-scheme: light dark;
         --bg: #fbfbfa; --fg: #1a1a18; --muted: #6b6b66; --faint: #93938c;
@@ -117,31 +196,30 @@ defmodule EmailProviderWeb.AdminHTML do
       footer { margin-top: 3rem; padding-top: 1.25rem; border-top: 1px solid var(--line);
         color: var(--muted); font-size: 0.85rem; display: flex; justify-content: space-between; gap: 1rem; }
       [hidden] { display: none !important; }
-    </style>
-    </head>
-    <body>
-    <main>
-      <h1>Operator</h1>
-      <p class="sub">Every account on this service.</p>
 
-      <div id="message" class="msg" hidden></div>
+      main.wide { max-width: 80rem; }
+      .tabs { display: flex; gap: 1.2rem; margin: 0 0 1.75rem; font-size: 0.92rem; }
+      .tabs a { color: var(--muted); text-decoration: none; }
+      .tabs a:hover, .tabs a[aria-current="page"] { color: var(--fg); }
+      .tabs a[aria-current="page"] { font-weight: 600; }
+      .more { margin: 0.8rem 0 0; font-size: 0.9rem; }
+      .more a { text-decoration: none; }
 
-      <section id="gate">
-        <form id="form-token">
-          <label for="token">Admin token</label>
-          <input id="token" type="password" autocomplete="off" required>
-          <button type="submit">Open</button>
-        </form>
-        <p class="caveat">Set as <code>ADMIN_TOKEN</code> in the environment file.
-        With none set the dashboard stays closed rather than open.</p>
-      </section>
+      /* Every domain is nine columns; it scrolls in its box rather than squeezing. */
+      table.wide { min-width: 60rem; }
+      table.wide th { white-space: nowrap; }
+      td.nowrap { white-space: nowrap; }
+      /* Sort controls are buttons for the keyboard, styled as the header text. */
+      th button.sort { background: none; color: inherit; padding: 0; border-radius: 0;
+        font: inherit; font-weight: inherit; text-transform: inherit; letter-spacing: inherit;
+        cursor: pointer; }
+      th button.sort:hover, th[aria-sort] button.sort { color: var(--fg); }
+      input.filter { max-width: 22rem; }
+    """
+  end
 
-      <section id="dash" hidden></section>
-    </main>
-
-    <script>
-    (function () {
-      "use strict";
+  defp helpers_js do
+    """
       var KEY = "ael_admin";
       var $ = function (id) { return document.getElementById(id); };
       var token = null;
@@ -226,9 +304,22 @@ defmodule EmailProviderWeb.AdminHTML do
         return g;
       }
 
+      function footer(d) {
+        var f = el("footer");
+        f.appendChild(el("span", null, "As at " + new Date(d.generated_at).toLocaleString()));
+        var out = el("button", "link", "Forget token");
+        out.onclick = function () {
+          token = null;
+          try { sessionStorage.removeItem(KEY); } catch (e) {}
+          location.reload();
+        };
+        f.appendChild(out);
+        return f;
+      }
+
       async function load() {
         say("");
-        var res = await fetch("/admin/stats", {
+        var res = await fetch(ENDPOINT, {
           headers: { "accept": "application/json", "x-admin-token": token }
         });
         if (!res.ok) {
@@ -239,6 +330,11 @@ defmodule EmailProviderWeb.AdminHTML do
         render(await res.json());
       }
 
+    """
+  end
+
+  defp render_js(:overview) do
+    """
       function render(d) {
         var dash = $("dash");
         dash.textContent = "";
@@ -329,6 +425,11 @@ defmodule EmailProviderWeb.AdminHTML do
               return [r.name, { node: pill }, num(r.messages), num(r.inbound), num(r.lifetime_sent)];
             })
           ));
+          var more = el("p", "more");
+          var all = el("a", null, "Every domain, with daily averages →");
+          all.href = "/admin/domains";
+          more.appendChild(all);
+          dash.appendChild(more);
         }
 
         if (d.recent_accounts && d.recent_accounts.length) {
@@ -342,18 +443,172 @@ defmodule EmailProviderWeb.AdminHTML do
           ));
         }
 
-        var f = el("footer");
-        f.appendChild(el("span", null, "As at " + new Date(d.generated_at).toLocaleString()));
-        var out = el("button", "link", "Forget token");
-        out.onclick = function () {
-          token = null;
-          try { sessionStorage.removeItem(KEY); } catch (e) {}
-          location.reload();
-        };
-        f.appendChild(out);
-        dash.appendChild(f);
+        dash.appendChild(footer(d));
+      }
+    """
+  end
+
+  defp render_js(:domains) do
+    """
+      // Default direction per column: biggest first for figures and dates,
+      // alphabetical for names. Rows with no value (a domain that has never
+      // carried a message) sort last whichever way the column is turned.
+      var COLUMNS = [
+        { key: "name", label: "Domain", mono: true },
+        { key: "owner", label: "Owner", mono: true },
+        { key: "state", label: "State" },
+        { key: "added", label: "Added", desc: true },
+        { key: "sent", label: "Sent", num: true },
+        { key: "received", label: "Received", num: true },
+        { key: "sent_per_day", label: "Sent / day", num: true },
+        { key: "received_per_day", label: "Received / day", num: true },
+        { key: "last_message_at", label: "Last message", desc: true }
+      ];
+      var rows = [], sortKey = null, sortDir = -1, filterText = "";
+
+      // Averages are small numbers more often than not, so two places below
+      // one, one below ten, and whole numbers past that.
+      function perDay(n) {
+        if (!n) return "0";
+        if (n < 1) return n.toFixed(2);
+        if (n < 10) return n.toFixed(1);
+        return num(Math.round(n));
       }
 
+      function day(iso) { return iso ? new Date(iso).toLocaleDateString() : "—"; }
+
+      function cell(r, key) {
+        switch (key) {
+          case "state":
+            return { node: el("span", "pill" + (r.state === "active" ? " active" : ""), r.state) };
+          case "added": case "last_message_at": return day(r[key]);
+          case "sent": case "received": return num(r[key]);
+          case "sent_per_day": case "received_per_day": return perDay(r[key]);
+          default: return r[key];
+        }
+      }
+
+      function compare(a, b) {
+        var x = a[sortKey], y = b[sortKey];
+        if (x === y) return 0;
+        if (x === null || x === undefined) return 1;
+        if (y === null || y === undefined) return -1;
+        if (typeof x === "string") { x = x.toLowerCase(); y = String(y).toLowerCase(); }
+        return (x < y ? -1 : x > y ? 1 : 0) * sortDir;
+      }
+
+      function draw(focusKey) {
+        var holder = $("domain-table");
+        holder.textContent = "";
+
+        var shown = rows.filter(function (r) {
+          return !filterText ||
+            r.name.toLowerCase().indexOf(filterText) !== -1 ||
+            String(r.owner || "").toLowerCase().indexOf(filterText) !== -1;
+        });
+        if (sortKey) shown = shown.slice().sort(compare);
+
+        if (!shown.length) {
+          holder.appendChild(el("p", "sub",
+            rows.length ? "No domain matches that filter." : "No domains registered yet."));
+          return;
+        }
+
+        var wrap = el("div", "scroll");
+        var t = el("table", "wide");
+        var head = el("tr");
+        COLUMNS.forEach(function (c) {
+          var th = el("th", c.num ? "num" : null);
+          var on = sortKey === c.key;
+          if (on) th.setAttribute("aria-sort", sortDir === 1 ? "ascending" : "descending");
+          var b = el("button", "sort", c.label + (on ? (sortDir === 1 ? " ↑" : " ↓") : ""));
+          b.type = "button";
+          b.setAttribute("data-key", c.key);
+          b.onclick = function () {
+            if (on) { sortDir = -sortDir; }
+            else { sortKey = c.key; sortDir = (c.num || c.desc) ? -1 : 1; }
+            draw(c.key);
+          };
+          th.appendChild(b);
+          head.appendChild(th);
+        });
+        t.appendChild(head);
+
+        shown.forEach(function (r) {
+          var tr = el("tr");
+          COLUMNS.forEach(function (c) {
+            var td = el("td", [c.num ? "num" : "", c.mono ? "mono" : "",
+              (c.key === "added" || c.key === "last_message_at") ? "nowrap" : ""].join(" ").trim());
+            var v = cell(r, c.key);
+            if (v && v.node) { td.appendChild(v.node); } else { td.textContent = v; }
+            tr.appendChild(td);
+          });
+          t.appendChild(tr);
+        });
+
+        wrap.appendChild(t);
+        holder.appendChild(wrap);
+
+        // Redrawing replaces the header too; put the keyboard back where it was.
+        if (focusKey) {
+          var again = holder.querySelector('button[data-key="' + focusKey + '"]');
+          if (again) again.focus();
+        }
+      }
+
+      function render(d) {
+        var dash = $("dash");
+        dash.textContent = "";
+        dash.hidden = false;
+        $("gate").hidden = true;
+
+        rows = d.domains || [];
+        var totals = rows.reduce(function (acc, r) {
+          acc.sent += r.sent;
+          acc.received += r.received;
+          if (r.sent + r.received + r.test_mode > 0) acc.used += 1;
+          return acc;
+        }, { sent: 0, received: 0, used: 0 });
+
+        dash.appendChild(el("div", "hero", num(rows.length)));
+        dash.appendChild(el("p", "hero-label", "domains registered"));
+
+        dash.appendChild(tiles([
+          ["Mail sent", totals.sent, "test mode excluded"],
+          ["Mail received", totals.received],
+          ["Have carried mail", totals.used],
+          ["Never used", rows.length - totals.used]
+        ]));
+
+        dash.appendChild(section("Every domain"));
+        var label = el("label", null, "Filter by domain or owner");
+        label.htmlFor = "filter";
+        var input = el("input", "filter");
+        input.id = "filter";
+        input.type = "search";
+        input.autocomplete = "off";
+        input.value = filterText;
+        input.oninput = function () { filterText = input.value.trim().toLowerCase(); draw(); };
+        dash.appendChild(label);
+        dash.appendChild(input);
+
+        var holder = el("div");
+        holder.id = "domain-table";
+        dash.appendChild(holder);
+
+        dash.appendChild(el("p", "caveat",
+          "Sent counts outbound messages accepted for delivery, test mode excluded; a " +
+          "message to several recipients counts once. Per-day figures average every " +
+          "day since the domain was added, that day included."));
+
+        dash.appendChild(footer(d));
+        draw();
+      }
+    """
+  end
+
+  defp gate_js do
+    """
       $("form-token").onsubmit = async function (e) {
         e.preventDefault();
         token = $("token").value.trim();
@@ -370,10 +625,6 @@ defmodule EmailProviderWeb.AdminHTML do
           try { sessionStorage.removeItem(KEY); } catch (e) {}
         });
       }
-    })();
-    </script>
-    </body>
-    </html>
     """
   end
 end
