@@ -29,6 +29,32 @@ defmodule EmailProvider.Accounts do
 
   def get_user_by_email(_), do: nil
 
+  @doc """
+  Whether `user` may open the operator dashboard: flagged admin and not
+  suspended. Suspension wins, so suspending an admin account closes the
+  dashboard to it at once without having to remember to revoke the flag.
+  """
+  def admin?(%User{admin: true, status: "active"}), do: true
+  def admin?(_), do: false
+
+  @doc """
+  Grant or revoke admin on an account.
+
+  A plain `change/2` rather than a changeset cast: the flag is never accepted
+  from request parameters, so the only way to set it is a deliberate call.
+  """
+  def set_admin(%User{} = user, admin?) when is_boolean(admin?) do
+    user |> Ecto.Changeset.change(admin: admin?) |> Repo.update()
+  end
+
+  @doc "`set_admin/2` by email, for the release command. `{:error, :not_found}` if no such account."
+  def set_admin_by_email(email, admin?) when is_boolean(admin?) do
+    case get_user_by_email(email) do
+      nil -> {:error, :not_found}
+      user -> set_admin(user, admin?)
+    end
+  end
+
   @doc "Register an account holder. Password is optional; API-key-only accounts are allowed."
   def register_user(attrs) do
     changeset =

@@ -505,6 +505,18 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
     end
   end
 
+  describe "navigation" do
+    test "shows the admin link to admins and nobody else", %{conn: conn} do
+      user = account()
+      refute conn |> sign_in(user) |> get("/account") |> html_response(200) =~ ~s(href="/admin")
+
+      {:ok, admin} = Accounts.set_admin(account(), true)
+
+      assert build_conn() |> sign_in(admin) |> get("/account") |> html_response(200) =~
+               ~s(href="/admin")
+    end
+  end
+
   describe "forms" do
     test "every one of them carries a CSRF token", %{conn: conn} do
       user = account()

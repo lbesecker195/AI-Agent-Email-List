@@ -15,6 +15,10 @@ defmodule EmailProvider.Accounts.User do
     field :failed_logins, :integer, default: 0
     field :locked_until, :utc_datetime_usec
 
+    # Opens the operator dashboard. Not in any `cast` below, on purpose: no
+    # request parameter can set it, only `Accounts.set_admin/2`.
+    field :admin, :boolean, default: false
+
     field :password, :string, virtual: true, redact: true
 
     has_many :api_keys, EmailProvider.Accounts.ApiKey

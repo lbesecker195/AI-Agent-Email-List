@@ -286,6 +286,25 @@ Deploying a change:
 sudo bash deploy/deploy.sh --domain ai.agentemaillist.com
 ```
 
+### Admin accounts
+
+The operator dashboard at `/admin` opens for anyone holding `ADMIN_TOKEN`, and
+also for any account flagged admin, on its console sign-in alone. Nobody is an
+admin until granted, and the account must already exist: sign up first, then
+grant it.
+
+```bash
+cd /var/www/HoneyTrap/AI-Agent-Email-List
+sudo -u mailer env HOME=/var/www/HoneyTrap/AI-Agent-Email-List bash -c '
+  set -e
+  set -a; . /etc/email-provider.env; set +a
+  exec _build/prod/rel/email_provider/bin/email_provider eval "EmailProvider.Release.grant_admin(\"you@example.com\")"
+'
+```
+
+`revoke_admin` takes it away again. Suspending the account also closes the
+dashboard to it, flag or not.
+
 ## If it will not start
 
 **`DATABASE_URL is missing`, usually just after `Permission denied` on the env

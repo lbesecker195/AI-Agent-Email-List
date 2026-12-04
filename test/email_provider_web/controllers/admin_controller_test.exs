@@ -219,4 +219,56 @@ defmodule EmailProviderWeb.AdminControllerTest do
       assert %{"sent" => 0, "received" => 0, "last_message_at" => nil} = rows[idle.name]
     end
   end
+
+  describe "an admin account" do
+    defp signed_in(user), do: Plug.Test.init_test_session(build_conn(), user_id: user.id)
+
+    defp admin_fixture do
+      {:ok, user} = EmailProvider.Accounts.set_admin(user_fixture(), true)
+      user
+    end
+
+    test "opens the figures on its session, with no token", %{conn: _conn} do
+      admin = admin_fixture()
+
+      with_token(@token, fn ->
+        assert admin |> signed_in() |> get("/admin/stats") |> json_response(200)
+        assert admin |> signed_in() |> get("/admin/domains/stats") |> json_response(200)
+      end)
+    end
+
+    test "works even when no token is configured" do
+      admin = admin_fixture()
+
+      with_token(nil, fn ->
+        assert admin |> signed_in() |> get("/admin/stats") |> json_response(200)
+      end)
+    end
+
+    test "an ordinary signed-in account still needs the token" do
+      user = user_fixture()
+
+      with_token(@token, fn ->
+        assert user |> signed_in() |> get("/admin/stats") |> json_response(401)
+        assert user |> signed_in() |> get("/admin/domains/stats") |> json_response(401)
+      end)
+    end
+
+    test "a suspended admin is shut out" do
+      admin = admin_fixture()
+
+      admin
+      |> EmailProvider.Accounts.User.changeset(%{status: "suspended"})
+      |> EmailProvider.Repo.update!()
+
+      with_token(@token, fn ->
+        assert admin |> signed_in() |> get("/admin/stats") |> json_response(401)
+      end)
+    end
+
+    test "the token prompt starts hidden, so an admin does not see it flash" do
+      body = build_conn() |> get("/admin") |> html_response(200)
+      assert body =~ ~s(<section id="gate" hidden>)
+    end
+  end
 end
