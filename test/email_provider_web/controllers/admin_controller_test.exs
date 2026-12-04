@@ -154,4 +154,69 @@ defmodule EmailProviderWeb.AdminControllerTest do
       assert n >= 1
     end
   end
+
+  describe "every domain" do
+    test "the page is public but carries no figures", %{conn: conn} do
+      user = user_fixture()
+      domain = domain_fixture(user)
+
+      body = conn |> get("/admin/domains") |> html_response(200)
+
+      assert body =~ "Admin token"
+      assert body =~ "/admin/domains/stats"
+      refute body =~ user.email
+      refute body =~ domain.name
+    end
+
+    test "the figures are behind the token", %{conn: conn} do
+      with_token(@token, fn ->
+        assert conn |> get("/admin/domains/stats") |> json_response(401)
+      end)
+
+      with_token(nil, fn ->
+        assert build_conn() |> get("/admin/domains/stats") |> json_response(503)
+      end)
+    end
+
+    test "list each domain with its totals and daily averages", %{conn: conn} do
+      user = user_fixture()
+      busy = domain_fixture(user)
+      idle = domain_fixture(user, %{verified: false})
+
+      Mail.send_message(user, busy, send_params(busy))
+
+      Mail.receive_message(busy, %{
+        sender: "someone@partner.test",
+        recipients: ["inbox@#{busy.name}"],
+        text: "hello"
+      })
+
+      body =
+        with_token(@token, fn ->
+          conn
+          |> put_req_header("x-admin-token", @token)
+          |> get("/admin/domains/stats")
+          |> json_response(200)
+        end)
+
+      assert body["generated_at"]
+      rows = Map.new(body["domains"], &{&1["name"], &1})
+
+      assert %{
+               "owner" => owner,
+               "state" => "active",
+               "sent" => 1,
+               "received" => 1,
+               "sent_per_day" => sent_per_day,
+               "received_per_day" => received_per_day,
+               "days" => 1
+             } = rows[busy.name]
+
+      assert owner == user.email
+      assert sent_per_day == 1.0
+      assert received_per_day == 1.0
+
+      assert %{"sent" => 0, "received" => 0, "last_message_at" => nil} = rows[idle.name]
+    end
+  end
 end
