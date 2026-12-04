@@ -1,5 +1,8 @@
 <.layout title={@message.subject || "(no subject)"} flash={@flash} current_user={@current_user} active={:messages}>
-  <a href="/messages" class="button secondary" style="margin-bottom: 1rem">← Back to inbox</a>
+  <div style="display: flex; gap: 0.75rem; margin-bottom: 1rem">
+    <a href="/messages" class="button secondary">← Back to inbox</a>
+    <a href="#reply" class="button">Reply</a>
+  </div>
 
   <h1>{@message.subject || "(no subject)"}</h1>
 
@@ -61,6 +64,68 @@
     <pre :if={@message.body_text && !@message.body_html} style="margin: 0">{@message.body_text}</pre>
     <p :if={!@message.body_html && !@message.body_text} style="margin: 0; color: var(--muted)">(empty)</p>
   </div>
+
+  <h2 id="reply">Reply</h2>
+  <div :if={!@can_reply && @message.domain.state == "disabled"} class="card">
+    <p style="margin: 0">
+      <strong>{@message.domain.name}</strong> is disabled, so it cannot send a reply.
+    </p>
+  </div>
+  <div :if={!@can_reply && @message.domain.state != "disabled"} class="card">
+    <p style="margin: 0 0 0.5rem">
+      <strong>{@message.domain.name}</strong> is not verified, so it cannot send a reply yet.
+    </p>
+    <p class="hint" style="margin: 0">
+      <a href={"/domains/#{@message.domain.name}"}>Publish its DNS records and verify it</a>
+      first.
+    </p>
+  </div>
+
+  <form :if={@can_reply} action={"/messages/#{@message.id}/reply"} method="post">
+    <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
+
+    <label for="reply-from">From</label>
+    <input
+      id="reply-from"
+      name="from"
+      type="text"
+      required
+      placeholder={"you@#{@message.domain.name}"}
+      value={@draft["from"]}
+    />
+
+    <label for="reply-to">To</label>
+    <input id="reply-to" name="to" type="text" required value={@draft["to"]} />
+
+    <label for="reply-subject">Subject</label>
+    <input id="reply-subject" name="subject" type="text" value={@draft["subject"]} />
+
+    <label for="reply-text">Message</label>
+    <%!--
+      normalize_value puts back the newline an HTML parser swallows straight
+      after <textarea>. Without it the blank line left above the quoted
+      original for the reply is lost, and the cursor lands inside the quote.
+    --%>
+    <textarea id="reply-text" name="text" required style="min-height: 14rem">{Phoenix.HTML.Form.normalize_value("textarea", @draft["text"])}</textarea>
+
+    <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem">
+      <input
+        type="checkbox"
+        name="test_mode"
+        value="yes"
+        checked={@draft["test_mode"] == "yes"}
+        style="width:auto;margin:0"
+      />
+      <span>
+        Test mode — run the whole pipeline but send nothing. Costs no daily allowance.
+      </span>
+    </label>
+
+    <button type="submit">Send reply</button>
+    <p class="hint" style="margin: 0.75rem 0 0">
+      Threaded with <code>In-Reply-To</code> and <code>References</code>, so it lands in the same conversation.
+    </p>
+  </form>
 
   <div :if={@message.events != []}>
     <h2>Delivery events</h2>

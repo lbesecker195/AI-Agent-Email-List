@@ -45,7 +45,7 @@ input:focus, textarea:focus, select:focus { outline: 2px solid var(--accent); ou
 button, .button { font: inherit; font-size: 0.95rem; padding: 0.6rem 1.15rem; cursor: pointer;
   background: var(--accent); color: var(--accent-ink); border: 0; border-radius: 6px;
   font-weight: 500; text-decoration: none; display: inline-block; }
-button.secondary { background: none; color: var(--accent); border: 1px solid var(--line); }
+button.secondary, .button.secondary { background: none; color: var(--accent); border: 1px solid var(--line); }
 button.link { background: none; color: var(--accent); padding: 0; font-weight: 400;
   text-decoration: underline; }
 
