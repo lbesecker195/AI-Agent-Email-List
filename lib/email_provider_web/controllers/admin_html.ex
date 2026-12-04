@@ -69,7 +69,7 @@ defmodule EmailProviderWeb.AdminHTML do
 
       <div id="message" class="msg" hidden></div>
 
-      <section id="gate">
+      <section id="gate" hidden>
         <form id="form-token">
           <label for="token">Admin token</label>
           <input id="token" type="password" autocomplete="off" required>
@@ -307,21 +307,32 @@ defmodule EmailProviderWeb.AdminHTML do
       function footer(d) {
         var f = el("footer");
         f.appendChild(el("span", null, "As at " + new Date(d.generated_at).toLocaleString()));
-        var out = el("button", "link", "Forget token");
-        out.onclick = function () {
-          token = null;
-          try { sessionStorage.removeItem(KEY); } catch (e) {}
-          location.reload();
-        };
-        f.appendChild(out);
+        if (token) {
+          var out = el("button", "link", "Forget token");
+          out.onclick = function () {
+            token = null;
+            try { sessionStorage.removeItem(KEY); } catch (e) {}
+            location.reload();
+          };
+          f.appendChild(out);
+        } else {
+          // Opened on an admin account's session: there is no token to forget,
+          // and signing out of the console is what closes this page.
+          var back = el("a", null, "Signed in as an admin · console");
+          back.href = "/domains";
+          f.appendChild(back);
+        }
         return f;
       }
 
       async function load() {
         say("");
-        var res = await fetch(ENDPOINT, {
-          headers: { "accept": "application/json", "x-admin-token": token }
-        });
+        // The token header only when there is one; without it the request
+        // still carries the console's session cookie, which is enough for an
+        // admin account.
+        var headers = { "accept": "application/json" };
+        if (token) headers["x-admin-token"] = token;
+        var res = await fetch(ENDPOINT, { headers: headers, credentials: "same-origin" });
         if (!res.ok) {
           var body = null;
           try { body = await res.json(); } catch (e) {}
@@ -618,12 +629,19 @@ defmodule EmailProviderWeb.AdminHTML do
         } catch (err) { say(err.message); token = null; }
       };
 
+      function ask() { $("gate").hidden = false; $("token").focus(); }
+
       if (token) {
         load().catch(function (err) {
           say(err.message);
           token = null;
           try { sessionStorage.removeItem(KEY); } catch (e) {}
+          ask();
         });
+      } else {
+        // Try the session first. Not being a signed-in admin is the ordinary
+        // case for this page, not an error, so a refusal just shows the prompt.
+        load().catch(ask);
       }
     """
   end

@@ -43,6 +43,7 @@ defmodule EmailProviderWeb.ConsoleHTML do
               <a href="/send" aria-current={@active == :send && "page"}>Send</a>
               <a href="/messages" aria-current={@active == :messages && "page"}>Messages</a>
               <a href="/account" aria-current={@active == :account && "page"}>Account</a>
+              <a :if={EmailProvider.Accounts.admin?(@current_user)} href="/admin">Admin</a>
             </nav>
             <nav :if={is_nil(@current_user)}>
               <a href="/llms.txt">API</a>
