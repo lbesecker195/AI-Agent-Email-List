@@ -2,6 +2,7 @@
 title: "Flask-Mail & FastAPI aiosmtplib Free SMTP Setup: Dual-Stack Production Sending (2026)"
 description: "Configure Flask-Mail/smtplib and FastAPI aiosmtplib with a free forever SMTP server. Agent Email List: smtp_password once; unlimited/day after warmup."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # Flask-Mail & FastAPI aiosmtplib Free SMTP Setup: Dual-Stack Production Sending (2026)

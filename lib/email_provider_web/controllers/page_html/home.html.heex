@@ -1,0 +1,609 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Agent Email List — free email API and SMTP relay for AI agents</title>
+    <EmailProviderWeb.AnalyticsTag.script />
+    <meta
+      name="description"
+      content="Send email from your own domain over a Mailgun-shaped REST API or a free SMTP relay. DKIM signing, automatic warmup, content screening, and an MCP server an agent can sign up for on its own."
+    />
+    <link rel="canonical" href={@base_url <> "/"} />
+
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Agent Email List" />
+    <meta
+      property="og:title"
+      content="Agent Email List — free email API and SMTP relay for AI agents"
+    />
+    <meta
+      property="og:description"
+      content="A Mailgun-shaped REST API and a free SMTP relay, with an MCP server an agent can sign up for on its own."
+    />
+    <meta property="og:url" content={@base_url <> "/"} />
+    <meta name="twitter:card" content="summary" />
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    />
+    <link rel="stylesheet" href="/site.css" />
+    <link rel="stylesheet" href="/home.css" />
+    <script src="/home.js" defer></script>
+  </head>
+  <body>
+    <%!-- The strip above the header states what this is built on and what it
+          costs, and gives a reader one thing to press: the health check, which
+          reports the round trip it actually measured. --%>
+    <div class="statusbar">
+      <div class="wrap">
+        <div class="specs no-scrollbar">
+          <span class="lead">ELIXIR / PHOENIX</span>
+          <span class="sep">·</span>
+          <span class="hide-sm">DKIM + SPF · SCREENED BOTH WAYS</span>
+          <span class="sep hide-md">·</span>
+          <span class="good hide-md">FREE · NO LIMIT AFTER WARMUP</span>
+        </div>
+
+        <a id="health-probe" class="probe" href="/health" title="GET /health">
+          <span class="dot"></span>
+          <span class="path">/health</span>
+          <span class="reading">check</span>
+        </a>
+      </div>
+    </div>
+
+    <EmailProviderWeb.Chrome.masthead host={@host}>
+      <:nav>
+        <a href="#start">Start</a>
+        <a href="#machines">MCP &amp; /llms.txt</a>
+        <a href="#before-you-build">Warmup &amp; DNS</a>
+        <a href="#compare">Compare</a>
+        <a href="#guides">Guides ({length(@guides)})</a>
+      </:nav>
+      <:actions>
+        <a class="btn btn-plain" href="/login">Sign in</a>
+        <a class="btn" href="/signup">Create an account</a>
+      </:actions>
+    </EmailProviderWeb.Chrome.masthead>
+
+    <main>
+      <%!-- 1. What this is, and the four ways in. ------------------------- --%>
+      <section id="start" class="section hero">
+        <div class="wrap">
+          <div class="hero-grid">
+            <div>
+              <p class="badge">
+                <span class="dot"></span>
+                <span>Mailgun-shaped REST API · free SMTP relay</span>
+              </p>
+
+              <h1>Send email from your own domain. Built for people and for agents.</h1>
+
+              <p class="lede">
+                A Mailgun-shaped API, so most Mailgun clients work unchanged, and SMTP
+                credentials with every domain. DKIM signing, screening in both directions,
+                automatic sending warmup — and an MCP server where
+                <code>create_account</code> needs no credentials, so an agent can open its
+                own account without a human.
+              </p>
+
+              <div class="cta-row">
+                <a class="btn btn-go" href="/signup">Create an account</a>
+                <button
+                  type="button"
+                  class="btn btn-quiet"
+                  data-copy="#wb-code-curl"
+                  data-copied="Copied"
+                  hidden
+                >
+                  Copy the curl bootstrap
+                </button>
+              </div>
+
+              <p class="machine-links">
+                <span>For machines:</span>
+                <a href="/mcp">/mcp</a>
+                <span class="sep">·</span>
+                <a href="/llms.txt">/llms.txt</a>
+                <span class="sep">·</span>
+                <a href="/health">/health</a>
+              </p>
+
+              <div class="trust-grid">
+                <div class="trust-card go">
+                  <h3>Free</h3>
+                  <p>
+                    No card, no trial clock, no permanent {@first_cap}-a-day ceiling. The last
+                    rung of the warmup ladder has no daily limit at all.
+                  </p>
+                </div>
+
+                <div class="trust-card">
+                  <h3>Mailgun-shaped</h3>
+                  <p>
+                    <code>POST /v3/:domain/messages</code>, the fields you already use, and the
+                    same reporting endpoints behind them.
+                  </p>
+                </div>
+
+                <div class="trust-card machine">
+                  <h3>Elixir &amp; Phoenix</h3>
+                  <p>
+                    Source available under Apache 2.0, with DKIM signing and content screening
+                    in the sending path.
+                  </p>
+                </div>
+              </div>
+            </div>
+
+            <%!-- The workbench. Every panel is rendered, so with JavaScript off
+                  the page is four snippets stacked rather than one empty box. --%>
+            <div class="workbench">
+              <div class="wb-head">
+                <div class="wb-tabs no-scrollbar" role="tablist" aria-label="Ways to start">
+                  <button
+                    :for={snippet <- @snippets}
+                    type="button"
+                    class="wb-tab"
+                    role="tab"
+                    id={"wb-tab-#{snippet.id}"}
+                    data-tab={snippet.id}
+                    aria-selected="false"
+                    aria-controls={"wb-panel-#{snippet.id}"}
+                  >
+                    {snippet.label}
+                  </button>
+                </div>
+              </div>
+
+              <div
+                :for={snippet <- @snippets}
+                id={"wb-panel-#{snippet.id}"}
+                role="tabpanel"
+                aria-labelledby={"wb-tab-#{snippet.id}"}
+                data-panel={snippet.id}
+              >
+                <div class="wb-caption">
+                  <span>{snippet.caption}</span>
+                  <span class="flag">{snippet.flag}</span>
+                </div>
+
+                <div class="wb-body">
+                  <pre id={"wb-code-#{snippet.id}"}>{snippet.code}</pre>
+                </div>
+
+                <div class="wb-foot">
+                  <span class="mono">Copy it, run it, read what comes back.</span>
+                  <button
+                    type="button"
+                    class="copy"
+                    data-copy={"#wb-code-#{snippet.id}"}
+                    data-copied="Copied"
+                    hidden
+                  >
+                    Copy
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <%!-- 2. The endpoints written for programs. ------------------------- --%>
+      <section id="machines" class="section grey">
+        <div class="wrap">
+          <div class="section-head">
+            <p class="eyebrow machine">Built for agents</p>
+            <h2>An agent can sign up, add a domain and send without anyone helping it.</h2>
+            <p>
+              Most email providers stop a program at a CAPTCHA, a card or a console. The three
+              endpoints a program needs are at the root of this domain, and none of them needs a
+              key to read.
+            </p>
+          </div>
+
+          <div class="cards-3">
+            <div class="panel">
+              <div class="panel-head">
+                <span class="route machine">POST /mcp</span>
+                <span class="note">JSON-RPC 2.0</span>
+              </div>
+
+              <h3>Model Context Protocol server</h3>
+              <p>
+                Add it as a remote MCP server and the whole service arrives as tools.
+                <code>create_account</code> is callable with no credentials, so an agent that has
+                just found this server can get a key and start working.
+              </p>
+
+              <div class="sub">
+                <h4>Tools ({length(@tools)})</h4>
+                <ul class="chips">
+                  <li :for={tool <- @tools} class={tool.public && "open"}>{tool.name}</li>
+                </ul>
+                <p class="legend">
+                  <span class="swatch"></span> needs no key
+                </p>
+              </div>
+
+              <div class="foot">
+                <a href="/mcp">Read the tool list →</a>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span class="route go">GET /llms.txt</span>
+                <span class="note">text/plain</span>
+              </div>
+
+              <h3>The API, written for agents</h3>
+              <p>
+                Endpoints, errors, and the limits — read out of the running service, so the
+                figure an agent plans against is the figure it will meet rather than one
+                somebody typed into a document once.
+              </p>
+
+              <div class="sub">
+                <h4>What is in it</h4>
+                <ul class="ticks">
+                  <li>· Getting a key, adding a domain, sending</li>
+                  <li>· Today's warmup ladder, rung by rung</li>
+                  <li>· Every refusal, and what to do about it</li>
+                </ul>
+              </div>
+
+              <div class="foot">
+                <a href="/llms.txt">Read /llms.txt →</a>
+              </div>
+            </div>
+
+            <div class="panel">
+              <div class="panel-head">
+                <span class="route">GET /health</span>
+                <span class="note live">● no key needed</span>
+              </div>
+
+              <h3>Liveness, and nothing else</h3>
+              <p>
+                Status and server time as JSON. It reports nothing a stranger should not see,
+                which is what makes it safe to leave open — a pre-flight check an agent or an
+                uptime monitor can call before it tries anything that costs something.
+              </p>
+
+              <div class="sub">
+                <h4>Also unauthenticated</h4>
+                <ul class="ticks">
+                  <li>· <code>GET /</code> — service descriptor as JSON</li>
+                  <li>· <code>POST /v1/accounts</code> — a key, first try</li>
+                  <li>· <code>GET /llms.txt</code> — the whole API</li>
+                </ul>
+              </div>
+
+              <div class="foot">
+                <a href="/health">Call /health →</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <%!-- 3. The two things that stop a first send. ---------------------- --%>
+      <section id="before-you-build" class="section">
+        <div class="wrap">
+          <div class="section-head">
+            <p class="eyebrow go">Before you build</p>
+            <h2>Two things worth knowing, and neither of them is a bug in your request</h2>
+            <p>
+              Mail that reaches an inbox has to prove the domain is yours, and has to start
+              quietly. Both are enforced here, and both are stated up front rather than
+              discovered at message eleven.
+            </p>
+          </div>
+
+          <div class="split-2">
+            <div class="plate">
+              <div class="plate-head">
+                <span class="step-no">01 · DNS</span>
+                <span class="note">SPF + DKIM, then verify</span>
+              </div>
+
+              <h3>A domain has to be verified in DNS before it can send</h3>
+              <p>
+                You cannot send from <code>@gmail.com</code>, and you cannot send from a domain
+                you have not proved you hold. Add a domain and the API hands back these records
+                for it; publishing them usually needs someone with registrar access, so start
+                it early. Until <code>PUT /v3/domains/:domain/verify</code> returns
+                <code>active</code>, every send is refused with
+                <code>domain_not_verified</code>.
+              </p>
+
+              <div class="zone" id="zone" data-clipboard={zone_text(@dns_records)}>
+                <div class="zone-head">
+                  <span>Records for {@example_domain}</span>
+                  <button type="button" class="copy" data-copy="#zone" data-copied="Copied" hidden>
+                    Copy zone
+                  </button>
+                </div>
+
+                <div :for={record <- @dns_records} class="zone-row">
+                  <div class="meta">
+                    <span>
+                      <strong>{record.record_type}</strong> · {record.name}
+                    </span>
+                    <span class={["purpose", !record.required && "optional"]}>
+                      {if record.required, do: "required", else: "optional · #{record.purpose}"}
+                    </span>
+                  </div>
+                  <p class="value">{record.value}</p>
+                </div>
+              </div>
+
+              <div class="plate-foot">
+                <span>The DKIM key is minted for your domain when you add it.</span>
+                <span class="mono">MX only matters if you want to receive</span>
+              </div>
+            </div>
+
+            <div class="plate">
+              <div class="plate-head">
+                <span class="step-no">02 · WARMUP</span>
+                <span class="note go">{@rung_count} rungs to no limit</span>
+              </div>
+
+              <h3>
+                A verified domain starts at {@first_cap} a day and climbs as it proves itself
+              </h3>
+              <p>
+                A domain that opens at volume gets filtered by the receiving side, and that is
+                hard to undo. So every domain walks a ladder instead, and the rung it is on is
+                readable at any time with <code>GET /v3/:domain/limits</code>. Test mode costs
+                no allowance, so you can build the whole integration before the first real send.
+              </p>
+
+              <div class="ladder">
+                <div class="ladder-head">
+                  <span>Daily cap by rung</span>
+                  <div class="rungs">
+                    <button
+                      :for={rung <- @rungs}
+                      type="button"
+                      class="rung"
+                      data-rung={rung.index}
+                      data-detail={rung.detail}
+                      aria-pressed={rung.index == 1}
+                    >
+                      {rung.cap}
+                    </button>
+                  </div>
+                </div>
+
+                <svg
+                  viewBox="0 0 500 140"
+                  role="img"
+                  aria-label={"Daily sending cap by warmup rung: " <> Enum.map_join(@rungs, ", then ", & &1.cap)}
+                >
+                  <line
+                    x1="24"
+                    y1="20"
+                    x2="488"
+                    y2="20"
+                    stroke="#e2e8f0"
+                    stroke-width="1"
+                    stroke-dasharray="3 3"
+                  />
+                  <line
+                    x1="24"
+                    y1="60"
+                    x2="488"
+                    y2="60"
+                    stroke="#e2e8f0"
+                    stroke-width="1"
+                    stroke-dasharray="3 3"
+                  />
+                  <line x1="24" y1="100" x2="488" y2="100" stroke="#cbd5e1" stroke-width="1" />
+
+                  <g :for={rung <- @rungs}>
+                    <rect
+                      data-bar={rung.index}
+                      x={rung.x}
+                      y={rung.y}
+                      width={rung.width}
+                      height={rung.height}
+                      fill={if rung.index == 1, do: "#059669", else: "#cbd5e1"}
+                    />
+                    <text
+                      x={rung.centre}
+                      y={rung.y - 6}
+                      font-family="JetBrains Mono, monospace"
+                      font-size="9.5"
+                      font-weight="600"
+                      fill="#0f172a"
+                      text-anchor="middle"
+                    >
+                      {rung.bar_label}
+                    </text>
+                    <text
+                      x={rung.centre}
+                      y="116"
+                      font-family="JetBrains Mono, monospace"
+                      font-size="9.5"
+                      fill="#64748b"
+                      text-anchor="middle"
+                    >
+                      rung {rung.index}
+                    </text>
+                  </g>
+                </svg>
+
+                <p class="detail" id="ladder-detail">{List.first(@rungs).detail}</p>
+              </div>
+
+              <div class="plate-foot">
+                <span>Nothing to apply for; the ladder walks itself.</span>
+                <span class="mono">$0 on every rung</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <%!-- 4. How it sits against the two obvious alternatives. ----------- --%>
+      <section id="compare" class="section grey">
+        <div class="wrap">
+          <div class="section-head">
+            <p class="eyebrow">Where this fits</p>
+            <h2>Agent Email List, Amazon SES and Mailgun</h2>
+            <p>
+              Mailgun's ergonomics without Mailgun's bill or AWS's paperwork. The trade is
+              patience: you walk a warmup ladder instead of paying to skip it.
+            </p>
+          </div>
+
+          <div class="matrix">
+            <table>
+              <thead>
+                <tr>
+                  <th scope="col">Capability</th>
+                  <th scope="col" class="ours">Agent Email List</th>
+                  <th scope="col" class="theirs">Amazon SES</th>
+                  <th scope="col" class="theirs">Mailgun</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td class="capability">What it costs</td>
+                  <td class="ours">$0, no card, no trial clock</td>
+                  <td>~$0.10–0.16 per 1,000 sent</td>
+                  <td>Free to ~100 a day, then ~$15/mo and up</td>
+                </tr>
+                <tr>
+                  <td class="capability">How a program signs up</td>
+                  <td class="ours">
+                    <code>POST /v1/accounts</code> or <code>create_account</code> over MCP
+                  </td>
+                  <td>AWS console, IAM keys, sandbox review</td>
+                  <td>Web signup, then billing details</td>
+                </tr>
+                <tr>
+                  <td class="capability">Existing Mailgun client</td>
+                  <td class="ours">
+                    Works: <code>/v3/:domain/messages</code>, same fields
+                  </td>
+                  <td>No — AWS SDK and request signing</td>
+                  <td>Native</td>
+                </tr>
+                <tr>
+                  <td class="capability">SMTP credentials</td>
+                  <td class="ours">
+                    Issued with the domain, port {@smtp_port}
+                  </td>
+                  <td>A separate IAM SMTP user</td>
+                  <td>A password per domain</td>
+                </tr>
+                <tr>
+                  <td class="capability">Warmup</td>
+                  <td class="ours">
+                    Automatic: {@first_cap} a day, climbing to no limit
+                  </td>
+                  <td>Your own ramp, your own alarms</td>
+                  <td>By hand, or a paid dedicated IP</td>
+                </tr>
+                <tr>
+                  <td class="capability">What it runs on</td>
+                  <td class="ours runtime">Elixir / Phoenix, source available</td>
+                  <td class="runtime">Proprietary</td>
+                  <td class="runtime">Proprietary</td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+
+          <p class="matrix-note">
+            Figures for SES and Mailgun are their published list prices and change without us
+            noticing. The long version, with the arithmetic at 10k, 100k and 1M messages a
+            month, is in
+            <a href="/amazon-ses-vs-mailgun-vs-agent-email-list">
+              Amazon SES vs Mailgun vs Agent Email List
+            </a>.
+          </p>
+        </div>
+      </section>
+
+      <%!-- 5. Every guide, filterable. ------------------------------------ --%>
+      <section id="guides" class="section last">
+        <div class="wrap">
+          <div class="guides-head">
+            <div class="section-head">
+              <p class="eyebrow machine">Read</p>
+              <h2>Setup guides, SMTP settings and deliverability</h2>
+              <p>
+                {length(@guides)} guides: the configuration for your framework, what to publish
+                in DNS, and how to leave a provider you are already on.
+              </p>
+            </div>
+
+            <div class="guides-search">
+              <label class="sr-only" for="guides-search">Search the guides</label>
+              <input
+                id="guides-search"
+                type="search"
+                placeholder="Django, Go, SPF, Mailgun…"
+                autocomplete="off"
+              />
+            </div>
+          </div>
+
+          <div class="filters">
+            <button type="button" class="filter" data-category="all" aria-pressed="true">
+              All ({length(@guides)})
+            </button>
+            <button
+              :for={category <- @categories}
+              type="button"
+              class="filter"
+              data-category={category.name}
+              aria-pressed="false"
+            >
+              {category.name} ({category.count})
+            </button>
+          </div>
+
+          <div class="guides-grid">
+            <article
+              :for={guide <- @guides}
+              class="guide"
+              data-category={guide.category}
+              data-haystack={
+                String.downcase(
+                  Enum.join([guide.title, guide.description, guide.category, guide.keyword], " ")
+                )
+              }
+            >
+              <p class="tag">{guide.category}</p>
+              <h3><a href={"/#{guide.slug}"}>{guide.title}</a></h3>
+              <p>{guide.description}</p>
+              <p class="meta">
+                <span>{guide.minutes} min read</span>
+                <a class="read" href={"/#{guide.slug}"}>Read →</a>
+              </p>
+            </article>
+          </div>
+
+          <div class="guides-empty" id="guides-empty" hidden>
+            <p>Nothing matches that</p>
+            <p>Try a framework name, or go back to the full list.</p>
+            <button type="button" class="btn" id="guides-reset">Show all {length(@guides)}</button>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <EmailProviderWeb.Chrome.site_footer host={@host} />
+  </body>
+</html>

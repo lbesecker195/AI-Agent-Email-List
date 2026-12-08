@@ -4,13 +4,25 @@ defmodule EmailProviderWeb.PageController do
   require EEx
 
   alias EmailProvider.{Domains, Warmup}
+  alias EmailProvider.Domains.Domain
+  alias EmailProviderWeb.{Articles, PageHTML}
+  alias EmailProviderWeb.MCP.Tools
 
   @llms_template Path.join(:code.priv_dir(:email_provider), "templates/llms.txt.eex")
   @external_resource @llms_template
 
   EEx.function_from_file(:defp, :render_llms, @llms_template, [:assigns])
 
-  @contact "me@LoganBesecker.com"
+  # One copy of each, shared with the footer every page renders.
+  @contact EmailProviderWeb.Chrome.contact()
+  @source EmailProviderWeb.Chrome.source()
+
+  # The domain the DNS panel shows records for. A real domain's records come
+  # from `Domains.dns_records/1`, so the panel is built from the same function
+  # the API answers with rather than from a hand-written example that can drift.
+  @example_domain "mail.yourcompany.com"
+  @example_selector "ep7f3a9c2e"
+  @example_dkim "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA…"
 
   @doc """
   GET /
@@ -25,14 +37,14 @@ defmodule EmailProviderWeb.PageController do
     if wants_html?(conn) do
       conn
       |> put_resp_content_type("text/html")
-      |> send_resp(200, EmailProviderWeb.PageHTML.index(base_url(conn), @contact))
+      |> send_resp(200, PageHTML.index(landing_assigns(conn)))
     else
       json(conn, %{
         service: "Agent Email List",
         description: "Email sending and receiving API. Mailgun-shaped.",
         documentation: base_url(conn) <> "/llms.txt",
         health: base_url(conn) <> "/health",
-        source: "https://github.com/lbesecker195/AI-Agent-Email-List",
+        source: @source,
         contact: @contact,
         start_here: %{
           method: "POST",
@@ -50,6 +62,78 @@ defmodule EmailProviderWeb.PageController do
     conn
     |> Plug.Conn.get_req_header("accept")
     |> Enum.any?(&String.contains?(&1, "text/html"))
+  end
+
+  # Everything the landing page states about this service, read from the
+  # service. A page that says "10 a day" because somebody typed it is a page
+  # that will be wrong the first time the ladder changes.
+  defp landing_assigns(conn) do
+    guides = guides()
+
+    %{
+      base_url: base_url(conn),
+      host: host_of(base_url(conn)),
+      smtp_host: smtp_host(),
+      smtp_port: smtp_port(),
+      tools: tools(),
+      ladder: ladder(),
+      first_cap: first_cap(),
+      rung_count: length(Warmup.stages()),
+      dns_records: example_dns_records(),
+      example_domain: @example_domain,
+      guides: guides,
+      categories: categories(guides)
+    }
+  end
+
+  defp host_of(base_url) do
+    base_url |> URI.parse() |> Map.get(:host) || base_url
+  end
+
+  # Names and whether a key is needed, which is the part a reader is deciding
+  # on. The descriptions are written for agents and are too long for a card.
+  defp tools do
+    Enum.map(Tools.list(), fn tool ->
+      %{name: tool.name, public: Tools.public?(tool.name)}
+    end)
+  end
+
+  defp smtp_listener, do: Application.get_env(:email_provider, EmailProvider.SMTP.Listener, [])
+
+  defp smtp_host, do: Keyword.get(smtp_listener(), :hostname, Domains.mx_host())
+
+  defp smtp_port do
+    smtp_listener() |> Keyword.get(:submission, []) |> Keyword.get(:port, 587)
+  end
+
+  defp example_dns_records do
+    Domains.dns_records(%Domain{
+      name: @example_domain,
+      dkim_selector: @example_selector,
+      dkim_public_der_b64: @example_dkim
+    })
+  end
+
+  defp guides do
+    Enum.map(Articles.all(), fn article ->
+      %{
+        slug: article.slug,
+        title: article.list_title || article.heading || article.title,
+        description: article.description,
+        category: article.category,
+        keyword: article.keyword,
+        minutes: max(div(article.words, 200), 1)
+      }
+    end)
+  end
+
+  # Ordered by how much there is to read on each, so the fullest shelf is first
+  # rather than whichever file happens to sort first.
+  defp categories(guides) do
+    guides
+    |> Enum.frequencies_by(& &1.category)
+    |> Enum.sort_by(fn {name, count} -> {-count, name} end)
+    |> Enum.map(fn {name, count} -> %{name: name, count: count} end)
   end
 
   @doc """
@@ -85,6 +169,7 @@ defmodule EmailProviderWeb.PageController do
         |> render(:article,
           article: article,
           canonical: canonical,
+          host: host_of(canonical),
           published_on: pretty_date(article.published),
           # 200 words a minute is the usual reading estimate for prose.
           reading_minutes: max(div(article.words, 200), 1),

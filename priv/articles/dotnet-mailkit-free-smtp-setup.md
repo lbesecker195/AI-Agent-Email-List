@@ -2,6 +2,7 @@
 title: ".NET MailKit Free SMTP Setup: MimeMessage + MailKit SmtpClient That Send in Production (2026)"
 description: "Configure MailKit SMTP with a free forever SMTP server. AEL issues smtp_password once; unlimited/day after warmup. Legacy SmtpClient note only."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # .NET MailKit Free SMTP Setup: MimeMessage + MailKit SmtpClient That Send in Production (2026)

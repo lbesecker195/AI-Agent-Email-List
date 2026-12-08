@@ -2,6 +2,7 @@
 title: "NestJS + Nodemailer Free SMTP Server Setup: MailerModule Transport for Production (2026)"
 description: "Configure NestJS MailerModule with Nodemailer and a free forever SMTP server. AEL issues smtp_password on domain create; unlimited/day after warmup."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # NestJS + Nodemailer Free SMTP Server Setup: MailerModule Transport for Production (2026)

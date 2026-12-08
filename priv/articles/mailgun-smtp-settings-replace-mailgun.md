@@ -2,6 +2,7 @@
 title: "Mailgun SMTP Settings + How to Replace Mailgun Without Rewriting Everything (2026)"
 description: "Get Mailgun SMTP settings right, then replace Mailgun with Agent Email List—free forever SMTP server + Mailgun-shaped REST API, unlimited/day after warmup."
 date: 2026-09-15
+category: "SMTP"
 ---
 
 If you typed **Mailgun SMTP settings** into a search box, you are usually doing one of two jobs. Either you need the exact host, ports, encryption modes, and domain SMTP credentials that Mailgun documents in 2026 — or you already have those settings working and you are ready to **replace Mailgun** because the free tier’s ~100 emails/day ceiling, Basic’s ~$15/10k step, or Flex/overage surprises stopped matching how your product actually ships mail. This guide serves both intents without collapsing them: first, a VERIFY-flagged walkthrough of official Mailgun SMTP configuration (`smtp.mailgun.org` and friends); then, a replacement path to [Agent Email List](https://ai.agentemaillist.com) that keeps **Mailgun-shaped** REST habits while giving you a **free forever SMTP server** and a short ladder to **unlimited emails/day after warmup**.

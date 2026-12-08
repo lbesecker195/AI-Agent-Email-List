@@ -2,6 +2,7 @@
 title: "Email Warmup Guide: Climb to Unlimited Emails Per Day Without Killing Reputation (2026)"
 description: "Learn email warm up and domain warmup limits: day one starts at 10, then 20→100→1,000→unlimited. Free forever SMTP server + Mailgun-shaped API on Agent Email List."
 date: 2026-09-15
+category: "Deliverability"
 ---
 
 **Email warmup** is how you earn the right to send at scale without torching domain reputation on day one. This page is the canonical ladder essay for Agent Email List: after you graduate warmup, you get **unlimited emails/day** on a **free forever SMTP server** with a **Mailgun-shaped API** at [https://ai.agentemaillist.com](https://ai.agentemaillist.com). Day one is not unlimited — you start at **10**/day — then you climb **10 → 20 → 100 → 1,000 → unlimited**. If you only remember one sentence from this guide, make it that.

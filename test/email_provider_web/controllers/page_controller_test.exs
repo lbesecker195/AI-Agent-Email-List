@@ -46,6 +46,55 @@ defmodule EmailProviderWeb.PageControllerTest do
     end
   end
 
+  describe "the landing page" do
+    setup %{conn: conn} do
+      %{body: conn |> put_req_header("accept", "text/html") |> get("/") |> html_response(200)}
+    end
+
+    test "lists every guide, each linked at its slug", %{body: body} do
+      articles = EmailProviderWeb.Articles.all()
+      assert length(articles) > 0
+
+      for article <- articles do
+        assert body =~ ~s(href="/#{article.slug}"),
+               "#{article.slug} is not linked from the landing page"
+      end
+    end
+
+    test "names the tools the MCP server really has", %{body: body} do
+      for tool <- EmailProviderWeb.MCP.Tools.list() do
+        assert body =~ tool.name, "the page does not mention the #{tool.name} tool"
+      end
+    end
+
+    test "draws the ladder the service enforces", %{body: body} do
+      # Same bargain as llms.txt: a figure on the page that the service does not
+      # honour is worse than no figure, so both are read from the ladder.
+      for stage <- Warmup.stages() do
+        label =
+          case stage.daily_limit do
+            :unlimited -> "no limit"
+            n -> "#{delimit(n)}/day"
+          end
+
+        assert body =~ label, "the chart is missing the #{label} rung"
+      end
+    end
+
+    test "shows the DNS records a domain is really given", %{body: body} do
+      assert body =~ "v=spf1 include:#{EmailProvider.Domains.spf_host()}"
+      assert body =~ EmailProvider.Domains.mx_host()
+      assert body =~ "_domainkey"
+    end
+
+    test "is whole with no JavaScript: every code sample is in the HTML", %{body: body} do
+      assert body =~ "/v1/accounts"
+      assert body =~ "mcpServers"
+      assert body =~ "/v3/mail.yourcompany.com/messages"
+      assert body =~ "SMTP_PORT="
+    end
+  end
+
   describe "GET /app" do
     test "redirects to the console, so old links still land somewhere", %{conn: conn} do
       assert conn |> get("/app") |> redirected_to() == "/domains"

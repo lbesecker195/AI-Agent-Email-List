@@ -2,6 +2,7 @@
 title: "Amazon SES vs Mailgun vs Agent Email List 2026"
 description: "SES vs Mailgun vs Agent Email List: Essentials ~$0.16/1k vs à-la-carte ~$0.10/1k, Mailgun caps, AEL free forever SMTP + API."
 date: 2026-09-15
+category: "Comparisons"
 ---
 
 Choosing between **Amazon SES vs Mailgun** in 2026 is no longer a simple unit-price spreadsheet. SES introduced pricing plans on July 21, 2026, so many new accounts default to **Essentials at about $0.16 per 1,000 emails** rather than the classic **à-la-carte ~$0.10/1k** rate (VERIFY [AWS SES pricing](https://aws.amazon.com/ses/pricing/)). Mailgun still offers a permanent free slice at roughly **100 emails/day**, then paid Basic / Foundation / Scale steps (VERIFY [Mailgun pricing](https://www.mailgun.com/pricing/)). And there is a third path that comparison shoppers keep missing: [Agent Email List](https://ai.agentemaillist.com) — a **free forever SMTP server** plus **Mailgun-shaped REST API**, with a published warmup ladder that ends at **unlimited emails/day after warmup**.

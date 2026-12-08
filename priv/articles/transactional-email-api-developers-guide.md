@@ -2,6 +2,7 @@
 title: "Transactional Email API Developers Guide 2026"
 description: "Build transactional email APIs: events, webhooks, templates, suppressions, test mode on Agent Email List free forever SMTP + Mailgun-shaped API."
 date: 2026-09-15
+category: "API"
 ---
 
 # Transactional Email API for Developers: Build Guide on Agent Email List + Mailgun-Shaped Patterns (2026)

@@ -4,7 +4,9 @@ defmodule EmailProviderWeb.Articles do
 
   Every `*.md` file in that directory becomes a page. Metadata comes from the
   YAML frontmatter (title, description, date, optional slug / heading /
-  keyword / list_title). The slug defaults to the filename without `.md`.
+  keyword / list_title / category). The slug defaults to the filename without
+  `.md`, and the category defaults to `"Guides"`; it is what the index on the
+  landing page filters by.
 
   Compile time rather than per request, because the content only changes when
   the code does. A 12,000 word document is not something to re-parse on every
@@ -69,6 +71,15 @@ defmodule EmailProviderWeb.Articles do
         |> blank_to_nil()
         |> Kernel.||(slug |> slug_to_title() |> String.downcase())
 
+      # The shelf this one sits on in the landing page index. Frontmatter
+      # rather than a list in the code: a new article that forgets it lands
+      # under "Guides" and is still listed, which is the failure to prefer.
+      category =
+        meta
+        |> Map.get("category")
+        |> blank_to_nil()
+        |> Kernel.||("Guides")
+
       published =
         meta
         |> Map.get("date")
@@ -103,6 +114,7 @@ defmodule EmailProviderWeb.Articles do
         list_title: list_title,
         description: description,
         keyword: keyword,
+        category: category,
         published: published,
         html: html,
         sections: sections,

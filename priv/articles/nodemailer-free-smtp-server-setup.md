@@ -2,6 +2,7 @@
 title: "Nodemailer Free SMTP Server Setup: Transport Config That Sends in Production (2026)"
 description: "Nodemailer SMTP transport with Agent Email List free forever SMTP server—smtp_password on domain create, unlimited/day after warmup."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # Nodemailer Free SMTP Server Setup: Transport Config That Sends in Production (2026)

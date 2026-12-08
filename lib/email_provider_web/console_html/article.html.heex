@@ -18,6 +18,13 @@
     <meta name="twitter:title" content={@article.title} />
     <meta name="twitter:description" content={@article.description} />
 
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+    <link
+      rel="stylesheet"
+      href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+    />
+    <link rel="stylesheet" href="/site.css" />
     <link rel="stylesheet" href="/console.css" />
     <link rel="stylesheet" href="/article.css" />
     <%!-- HEEx treats the contents of a <script> tag as raw text and does not
@@ -28,16 +35,17 @@
     {raw(~s(<script type="application/ld+json">) <> @structured_data <> ~s(</script>))}
   </head>
   <body>
-    <div class="topbar">
-      <div class="topbar-inner">
-        <a class="brand" href="/">Agent Email List</a>
-        <nav>
-          <a href="/llms.txt">API</a>
-          <a href="/signup">Create an account</a>
-        </nav>
-        <a href="/login">Sign in</a>
-      </div>
-    </div>
+    <EmailProviderWeb.Chrome.masthead width="text" host={@host}>
+      <:nav>
+        <a href="/#guides">Guides</a>
+        <a href="/llms.txt">API</a>
+        <a href="/mcp">MCP</a>
+      </:nav>
+      <:actions>
+        <a class="btn btn-plain" href="/login">Sign in</a>
+        <a class="btn" href="/signup">Create an account</a>
+      </:actions>
+    </EmailProviderWeb.Chrome.masthead>
 
     <main class="article">
       <article>
@@ -72,10 +80,6 @@
       </aside>
     </main>
 
-    <footer>
-      A free alternative to Mailgun. Built on
-      <a href="https://github.com/lbesecker195/AI-Agent-Email-List">open source</a>, and
-      <a href="/llms.txt">documented for agents</a>.
-    </footer>
+    <EmailProviderWeb.Chrome.site_footer width="text" host={@host} />
   </body>
 </html>

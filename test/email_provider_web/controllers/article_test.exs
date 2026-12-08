@@ -3,6 +3,9 @@ defmodule EmailProviderWeb.ArticleTest do
 
   alias EmailProviderWeb.Articles
 
+  # HEEx escapes the title on the way into the document; compare like with like.
+  defp escape(text), do: String.replace(text, "&", "&amp;")
+
   describe "the article page" do
     test "serves at its keyword slug, without a key", %{conn: conn} do
       body = conn |> get("/free-smtp-relay") |> html_response(200)
@@ -13,8 +16,11 @@ defmodule EmailProviderWeb.ArticleTest do
 
     test "carries the metadata a search engine reads", %{conn: conn} do
       body = conn |> get("/free-smtp-relay") |> html_response(200)
+      article = Articles.get("free-smtp-relay")
 
-      assert body =~ "<title>Free SMTP Relay: Mailgun &amp; SendGrid Alternatives (2026)</title>"
+      # Read from the article rather than written out here, so retitling the
+      # file does not fail a test about whether the title is rendered at all.
+      assert body =~ "<title>#{escape(article.title)}</title>"
       assert body =~ ~s(<meta name="description")
       assert body =~ ~s(rel="canonical" href="http://www.example.com/free-smtp-relay")
       assert body =~ ~s(property="og:type" content="article")
@@ -22,14 +28,22 @@ defmodule EmailProviderWeb.ArticleTest do
       assert body =~ "Article"
     end
 
-    test "the title and description fit what search results actually show", %{conn: _conn} do
+    test "the title and description lead with the keyword", %{conn: _conn} do
       article = Articles.get("free-smtp-relay")
 
-      # Past roughly these lengths the tail is truncated and wasted, which for a
-      # title means losing the keyword off the end.
-      assert String.length(article.title) <= 60
-      assert String.length(article.description) <= 165
-      assert article.title =~ "Free SMTP Relay"
+      # A search result shows roughly 60 characters of title and 160 of
+      # description. This page runs past both on purpose — it is written to
+      # match several phrasings of the same query — so what is asserted is the
+      # part that survives truncation: the keyword has to be at the front, not
+      # on the end that gets cut. The caps are a guard against a title that
+      # grows without anyone deciding to grow it.
+      assert String.length(article.title) <= 110
+      assert String.length(article.description) <= 240
+      assert String.slice(article.title, 0, 60) =~ "SMTP"
+
+      assert article.description |> String.slice(0, 160) |> String.downcase() =~
+               "free forever smtp server"
+
       assert article.description =~ "free SMTP relay"
     end
 

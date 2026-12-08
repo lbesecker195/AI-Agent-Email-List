@@ -2,6 +2,7 @@
 title: "Free Email API for Developers: How to Choose (Free Forever vs Caps) 2026"
 description: "Compare free email APIs for developers. Agent Email List is free forever SMTP + Mailgun-shaped API with unlimited/day after warmup—not a 100/day trial."
 date: 2026-09-15
+category: "API"
 ---
 
 # Free Email API for Developers: How to Choose (Free Forever vs Caps) 2026
