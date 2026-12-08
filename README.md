@@ -433,9 +433,20 @@ the same code. The session holds a user id and nothing else, looked up per
 request, so suspending an account takes effect immediately rather than when its
 session expires.
 
-HEEx rather than the string templates the landing page uses, because these
-render addresses, domain names and subject lines. All of that is customer input
-and `~H` escapes it on the way out.
+HEEx throughout, landing page included, because these pages render addresses,
+domain names and subject lines. All of that is customer input and `~H` escapes
+it on the way out.
+
+The three surfaces — landing page, console, articles — share one design system:
+`priv/static/site.css` holds the tokens and the chrome,
+`EmailProviderWeb.Chrome` holds the header and footer that every page renders,
+and `home.css`, `console.css` and `article.css` add only what each surface
+needs. The landing page states nothing it has not read from the running
+service: the warmup rungs come from `EmailProvider.Warmup`, the DNS records from
+`EmailProvider.Domains.dns_records/1`, the tool names from the MCP catalog and
+the guide index from `priv/articles`. It is whole with JavaScript switched off;
+`home.js` only narrows what is already rendered, and makes the `/health` button
+report a round trip it actually measured.
 
 ### For agents
 `GET /llms.txt` — an agent-facing description of this API, needing no key. It

@@ -2,6 +2,7 @@
 title: "Rails Action Mailer Free SMTP Server Setup: smtp_settings That Send in Production (2026)"
 description: "Configure Action Mailer SMTP with a free forever SMTP server. Agent Email List issues smtp_password on domain create; scales to unlimited/day after warmup."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # Rails Action Mailer Free SMTP Server Setup: smtp_settings That Send in Production (2026)

@@ -2,6 +2,7 @@
 title: "SPF + DKIM Setup for Transactional Email 2026"
 description: "Set up SPF records and DKIM for transactional email, with light DMARC. Pair DNS auth with Agent Email List free forever SMTP + Mailgun-shaped API."
 date: 2026-09-15
+category: "Deliverability"
 ---
 
 If your transactional email is “sending” but landing in spam — or never arriving at all — the first place to look is not your copy. It is **DNS email authentication**: an **SPF record** that authorizes your SMTP server, and a **DKIM setup** that lets mailbox providers verify the signature on every message. In 2026, Gmail, Yahoo, Microsoft, and most corporate filters treat failed or missing auth as a hard signal. This guide walks you through SPF and DKIM for transactional mail, adds only the **light DMARC** you need on day one, and shows how to finish the job on [Agent Email List](https://ai.agentemaillist.com) — a **free forever SMTP server** with a Mailgun-shaped API that issues DNS records and `smtp_password` when you create a domain.

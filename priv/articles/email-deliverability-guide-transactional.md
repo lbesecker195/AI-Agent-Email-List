@@ -2,6 +2,7 @@
 title: "Email Deliverability Guide for Transactional Email: Inbox Placement That Scales (2026)"
 description: "Fix transactional inbox placement: reputation, bounce rate, SPF/DKIM, warmup, plus free forever SMTP and Mailgun-shaped API from Agent Email List."
 date: 2026-09-15
+category: "Deliverability"
 ---
 
 Password resets in spam. Receipts that arrive six hours late. Magic links that never show up on corporate Microsoft tenants. If that is your week, you do not have a “copywriting problem” first — you have an **email deliverability** problem on the transactional path that keeps your product alive.

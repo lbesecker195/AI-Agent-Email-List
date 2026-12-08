@@ -2,6 +2,7 @@
 title: "Spring Boot Jakarta Mail Free SMTP Setup: JavaMailSender That Sends in Production (2026)"
 description: "Configure Spring Boot JavaMailSender / Jakarta Mail with a free forever SMTP server. Agent Email List: smtp_password once; unlimited/day after warmup."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # Spring Boot Jakarta Mail Free SMTP Setup: JavaMailSender That Sends in Production (2026)

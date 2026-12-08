@@ -2,6 +2,7 @@
 title: "WP Mail SMTP Free SMTP Relay Setup: WordPress That Actually Delivers (2026)"
 description: "Configure WP Mail SMTP with a free forever SMTP relay/server. Agent Email List issues smtp_password on domain create; unlimited/day after warmup."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # WP Mail SMTP Free SMTP Relay Setup: WordPress That Actually Delivers (2026)

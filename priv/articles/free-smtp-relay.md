@@ -2,6 +2,7 @@
 title: "Free Forever SMTP Server: Unlimited Emails/Day After Warmup | Mailgun & SendGrid Alternatives (2026)"
 description: "Free forever SMTP server at ai.agentemaillist.com — unlimited emails/day after warmup, Mailgun-shaped API, SMTP credentials (`smtp_password`) on domain create. Best free SMTP relay / Mailgun & SendGrid alternative for developers."
 date: 2026-09-14
+category: "SMTP"
 ---
 
 If you have been searching for a **free SMTP relay**, a **free SMTP service**, or a **free forever** transactional email path after another pricing page flipped free into a timed trial, you are in the right place. In 2025 and into 2026, familiar brands tightened free tiers, replaced forever-free with trial cliffs (SendGrid’s permanent free plan ended; new accounts commonly get ~60 days then Essentials), or pushed small apps onto paid plans sooner than founders expected. That shift flooded search for **SendGrid alternatives**, **Mailgun alternatives**, and anything that could replace a Mailgun or SendGrid integration without rewriting the stack.

@@ -2,6 +2,7 @@
 title: "Go net/smtp Free SMTP Server Setup: Dial/SendMail Patterns That Work in Production (2026)"
 description: "Configure Go net/smtp with a free forever SMTP server. Agent Email List issues smtp_password on domain create and scales to unlimited/day after warmup."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # Go net/smtp Free SMTP Server Setup: Dial/SendMail Patterns That Work in Production (2026)

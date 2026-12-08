@@ -1,0 +1,571 @@
+/* Agent Email List — the design system every page shares.
+ *
+ * Technical documentation rules: a white canvas, hairline borders instead of
+ * shadows, one emerald for "this works" and one cobalt for "this is for a
+ * machine". No gradients, no shadows, no rounded-pill decoration. Figures are
+ * tabular so a column of numbers lines up.
+ *
+ * Loaded by the landing page, the console and every article, so anything in
+ * here is chrome: tokens, type, buttons, the header, the footer. Page-specific
+ * layout belongs in home.css, console.css or article.css.
+ */
+
+:root {
+  color-scheme: light;
+
+  --canvas: #ffffff;
+  --surface: #f8fafc;
+  --surface-alt: #f1f5f9;
+
+  --ink: #0f172a;
+  --body: #334155;
+  --muted: #64748b;
+
+  --hairline: #e2e8f0;
+  --strong: #cbd5e1;
+  --faint: #94a3b8;
+
+  --emerald: #059669;
+  --emerald-dark: #047857;
+  --emerald-tint: #ecfdf5;
+
+  --cobalt: #2563eb;
+  --cobalt-tint: #eff6ff;
+
+  --err: #b42318;
+
+  --sans: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+  --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --wrap: 80rem;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  background: var(--canvas);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  scroll-behavior: smooth;
+  -webkit-text-size-adjust: 100%;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  margin: 0;
+  font-family: var(--sans);
+  font-size: 1rem;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background: var(--emerald);
+  color: #fff;
+}
+
+a {
+  color: var(--emerald-dark);
+  text-underline-offset: 2px;
+  text-decoration-thickness: 1px;
+}
+
+code,
+kbd,
+samp,
+pre {
+  font-family: var(--mono);
+}
+
+:focus-visible {
+  outline: 1.5px solid var(--ink);
+  outline-offset: 2px;
+}
+
+.wrap {
+  max-width: var(--wrap);
+  margin: 0 auto;
+  padding: 0 1rem;
+}
+
+@media (min-width: 40rem) {
+  .wrap {
+    padding: 0 1.5rem;
+  }
+}
+
+@media (min-width: 64rem) {
+  .wrap {
+    padding: 0 2rem;
+  }
+}
+
+/* The console and the articles are a column of text, not a dashboard: their
+   chrome lines up with the column rather than with the window. */
+.wrap.text {
+  max-width: 54rem;
+}
+
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* -- the telemetry strip above the header -------------------------------- */
+
+.statusbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--hairline);
+  font-size: 0.6875rem;
+}
+
+.statusbar .wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 2.5rem;
+}
+
+.specs {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  overflow-x: auto;
+  white-space: nowrap;
+  font-family: var(--mono);
+  color: var(--muted);
+}
+
+.specs .sep {
+  color: var(--strong);
+}
+
+.specs .lead {
+  color: var(--ink);
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+
+.specs .good {
+  color: var(--emerald-dark);
+  font-weight: 500;
+}
+
+@media (max-width: 40rem) {
+  .specs .hide-sm {
+    display: none;
+  }
+}
+
+@media (max-width: 52rem) {
+  .specs .hide-md {
+    display: none;
+  }
+}
+
+.probe {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-shrink: 0;
+  background: var(--canvas);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  padding: 0.25rem 0.6rem;
+  font: inherit;
+  font-family: var(--mono);
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.12s linear;
+}
+
+.probe:hover {
+  border-color: var(--emerald);
+}
+
+.probe .dot {
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 50%;
+  background: var(--emerald);
+}
+
+.probe .path {
+  color: var(--muted);
+}
+
+.probe .reading {
+  color: var(--emerald-dark);
+  font-weight: 600;
+}
+
+.probe[data-state="down"] .dot {
+  background: var(--err);
+}
+
+.probe[data-state="down"] .reading {
+  color: var(--err);
+}
+
+/* -- masthead ------------------------------------------------------------ */
+
+.masthead {
+  position: sticky;
+  top: 0;
+  z-index: 30;
+  background: var(--canvas);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.masthead .wrap {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  min-height: 4rem;
+}
+
+.masthead-left {
+  display: flex;
+  align-items: center;
+  gap: 2rem;
+  min-width: 0;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.75rem;
+  text-decoration: none;
+  color: var(--ink);
+}
+
+.brand-name {
+  font-weight: 700;
+  font-size: 1rem;
+  letter-spacing: -0.02em;
+}
+
+.brand-host {
+  font-family: var(--mono);
+  font-size: 0.625rem;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--surface);
+  border: 1px solid var(--hairline);
+  border-radius: 4px;
+  padding: 0.1rem 0.35rem;
+  margin-left: 0.5rem;
+}
+
+@media (max-width: 40rem) {
+  .brand-host {
+    display: none;
+  }
+}
+
+.mainnav {
+  display: flex;
+  align-items: center;
+  gap: 1.5rem;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.mainnav a {
+  color: var(--body);
+  text-decoration: none;
+}
+
+.mainnav a:hover,
+.mainnav a[aria-current="page"] {
+  color: var(--ink);
+}
+
+@media (max-width: 64rem) {
+  .mainnav {
+    display: none;
+  }
+
+  .mainnav.always {
+    display: flex;
+    gap: 1rem;
+    font-size: 0.8125rem;
+  }
+}
+
+/* Below this the brand, the console's navigation and the account buttons stop
+   fitting on one line. They wrap rather than squeeze, and the header tightens
+   up to pay for the second row — it is sticky, and a tall sticky header on a
+   phone is a stolen third of the screen. */
+@media (max-width: 52rem) {
+  .masthead .wrap {
+    flex-wrap: wrap;
+    row-gap: 0.4rem;
+    min-height: 3.25rem;
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+
+  .masthead-left {
+    gap: 1rem;
+    flex-wrap: wrap;
+  }
+}
+
+@media (max-width: 30rem) {
+  .brand-name {
+    font-size: 0.9375rem;
+  }
+
+  .masthead .actions {
+    gap: 0.4rem;
+  }
+
+  .masthead .btn {
+    font-size: 0.75rem;
+    padding: 0.5rem 0.7rem;
+  }
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-shrink: 0;
+}
+
+.actions form {
+  margin: 0;
+}
+
+/* -- buttons ------------------------------------------------------------- */
+
+.btn {
+  display: inline-block;
+  font: inherit;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 0.6rem 0.9rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: var(--ink);
+  color: #fff;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color 0.12s linear, border-color 0.12s linear, color 0.12s linear;
+}
+
+.btn:hover {
+  background: var(--emerald-dark);
+}
+
+.btn-go {
+  background: var(--emerald);
+  font-size: 0.875rem;
+  padding: 0.8rem 1.25rem;
+}
+
+.btn-go:hover {
+  background: var(--emerald-dark);
+}
+
+.btn-quiet {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--hairline);
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.btn-quiet:hover {
+  background: var(--surface-alt);
+  border-color: var(--strong);
+  color: var(--ink);
+}
+
+.btn-plain {
+  background: none;
+  color: var(--body);
+  font-weight: 500;
+  padding: 0.5rem 0.75rem;
+}
+
+.btn-plain:hover {
+  background: none;
+  border-color: var(--hairline);
+  color: var(--ink);
+}
+
+/* -- shared type ---------------------------------------------------------- */
+
+.eyebrow {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+}
+
+.eyebrow.go {
+  color: var(--emerald-dark);
+}
+
+.eyebrow.machine {
+  color: var(--cobalt);
+}
+
+.mono {
+  font-family: var(--mono);
+}
+
+/* -- footer -------------------------------------------------------------- */
+
+.site-footer {
+  background: var(--surface);
+  border-top: 1px solid var(--hairline);
+  font-size: 0.75rem;
+  color: var(--body);
+}
+
+.site-footer .wrap {
+  padding-top: 3rem;
+  padding-bottom: 3rem;
+}
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 2rem;
+  padding-bottom: 2rem;
+  border-bottom: 1px solid var(--hairline);
+}
+
+@media (min-width: 52rem) {
+  .footer-grid {
+    grid-template-columns: 5fr 4fr 3fr;
+  }
+}
+
+.footer-grid h2 {
+  margin: 0 0 0.75rem;
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--ink);
+}
+
+.footer-grid p {
+  margin: 0.75rem 0 0;
+  line-height: 1.6;
+  max-width: 26rem;
+}
+
+.footer-grid ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.footer-grid li {
+  margin: 0 0 0.5rem;
+}
+
+.footer-grid a {
+  color: var(--body);
+  text-decoration: none;
+}
+
+.footer-grid a:hover {
+  color: var(--ink);
+  text-decoration: underline;
+}
+
+.footer-grid .endpoints a {
+  font-family: var(--mono);
+}
+
+.footer-grid .endpoints a:hover {
+  color: var(--cobalt);
+}
+
+.footer-brand {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.footer-brand .dot {
+  width: 0.625rem;
+  height: 0.625rem;
+  border-radius: 50%;
+  background: var(--emerald);
+}
+
+.footer-brand strong {
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.footer-brand .host {
+  font-family: var(--mono);
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.footer-grid .go {
+  color: var(--emerald-dark);
+  font-weight: 600;
+}
+
+.footer-base {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-top: 1.5rem;
+  font-family: var(--mono);
+  font-size: 0.6875rem;
+  color: var(--muted);
+}
+
+.footer-base p {
+  margin: 0;
+}
+
+.footer-base .host {
+  color: var(--ink);
+}

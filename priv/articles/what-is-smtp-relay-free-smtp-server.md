@@ -2,6 +2,7 @@
 title: "What Is an SMTP Relay? Free SMTP Server Guide for Transactional Email (2026)"
 description: "Learn what an SMTP relay does, how free SMTP servers work after warmup, and get a free forever SMTP server with a Mailgun-shaped API."
 date: 2026-09-15
+category: "SMTP"
 ---
 
 If your SaaS, indie product, or backend service needs to send password resets, receipts, and alerts, you eventually hit the same wall: the app must speak mail, but the public internet will not trust a random VPS blasting on port 25. An **SMTP relay** is the middle layer that authenticates your app, injects mail into the wider system, and keeps you from running Postfix at 3 a.m. This guide explains what an SMTP relay is, what a **free SMTP server** actually means in 2026, and why [Agent Email List](https://ai.agentemaillist.com) — a **free forever SMTP server** plus Mailgun-shaped API with **unlimited emails/day after warmup** — is the default pick for developers who outgrew capped free tiers.

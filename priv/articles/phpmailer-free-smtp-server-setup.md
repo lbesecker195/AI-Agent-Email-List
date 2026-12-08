@@ -2,6 +2,7 @@
 title: "PHPMailer Free SMTP Server Setup: Host/Port/Auth That Sends in Production (2026)"
 description: "Configure PHPMailer SMTP with a free forever SMTP server. Agent Email List issues smtp_password on domain create and scales to unlimited/day after warmup."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # PHPMailer Free SMTP Server Setup: Host/Port/Auth That Sends in Production (2026)

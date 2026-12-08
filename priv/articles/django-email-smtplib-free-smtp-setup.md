@@ -2,6 +2,7 @@
 title: "Django Email Backend + smtplib Free SMTP Setup: EMAIL_* That Sends in Production (2026)"
 description: "Configure Django email backend and smtplib with a free forever SMTP server. Agent Email List issues smtp_password on domain create; unlimited after warmup."
 date: 2026-09-15
+category: "Frameworks"
 ---
 
 # Django Email Backend + smtplib Free SMTP Setup: EMAIL_* That Sends in Production (2026)

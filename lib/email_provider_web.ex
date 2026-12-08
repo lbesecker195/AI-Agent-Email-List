@@ -17,7 +17,9 @@ defmodule EmailProviderWeb do
   those modules here.
   """
 
-  def static_paths, do: ~w(assets fonts images favicon.ico robots.txt console.css article.css)
+  def static_paths,
+    do:
+      ~w(assets fonts images favicon.ico robots.txt site.css home.css console.css article.css home.js)
 
   def router do
     quote do

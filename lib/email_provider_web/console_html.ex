@@ -31,30 +31,38 @@ defmodule EmailProviderWeb.ConsoleHTML do
         <meta charset="utf-8" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>{@title} — Agent Email List</title>
+        <link rel="preconnect" href="https://fonts.googleapis.com" />
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="" />
+        <link
+          rel="stylesheet"
+          href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap"
+        />
+        <link rel="stylesheet" href="/site.css" />
         <link rel="stylesheet" href="/console.css" />
         <EmailProviderWeb.AnalyticsTag.script />
       </head>
       <body>
-        <div class="topbar">
-          <div class="topbar-inner">
-            <a class="brand" href="/">Agent Email List</a>
-            <nav :if={@current_user}>
-              <a href="/domains" aria-current={@active == :domains && "page"}>Domains</a>
-              <a href="/send" aria-current={@active == :send && "page"}>Send</a>
-              <a href="/messages" aria-current={@active == :messages && "page"}>Messages</a>
-              <a href="/account" aria-current={@active == :account && "page"}>Account</a>
-              <a :if={EmailProvider.Accounts.admin?(@current_user)} href="/admin">Admin</a>
-            </nav>
-            <nav :if={is_nil(@current_user)}>
-              <a href="/llms.txt">API</a>
-            </nav>
+        <EmailProviderWeb.Chrome.masthead width="text" nav_always>
+          <:nav :if={@current_user}>
+            <a href="/domains" aria-current={@active == :domains && "page"}>Domains</a>
+            <a href="/send" aria-current={@active == :send && "page"}>Send</a>
+            <a href="/messages" aria-current={@active == :messages && "page"}>Messages</a>
+            <a href="/account" aria-current={@active == :account && "page"}>Account</a>
+            <a :if={EmailProvider.Accounts.admin?(@current_user)} href="/admin">Admin</a>
+          </:nav>
+          <:nav :if={is_nil(@current_user)}>
+            <a href="/llms.txt">API</a>
+            <a href="/#guides">Guides</a>
+          </:nav>
+          <:actions>
             <form :if={@current_user} action="/logout" method="post">
               <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
               <button class="link" type="submit">Sign out</button>
             </form>
-            <a :if={is_nil(@current_user)} href="/login">Sign in</a>
-          </div>
-        </div>
+            <a :if={is_nil(@current_user)} class="btn btn-plain" href="/login">Sign in</a>
+            <a :if={is_nil(@current_user)} class="btn" href="/signup">Create an account</a>
+          </:actions>
+        </EmailProviderWeb.Chrome.masthead>
 
         <main>
           <p :if={Phoenix.Flash.get(@flash, :error)} class="flash error">
@@ -66,11 +74,7 @@ defmodule EmailProviderWeb.ConsoleHTML do
           {render_slot(@inner_block)}
         </main>
 
-        <footer>
-          A free alternative to Mailgun. Built on
-          <a href="https://github.com/lbesecker195/AI-Agent-Email-List">open source</a>, and
-          <a href="/llms.txt">documented for agents</a>.
-        </footer>
+        <EmailProviderWeb.Chrome.compact_footer />
       </body>
     </html>
     """

@@ -2,6 +2,7 @@
 title: "SendGrid SMTP Settings Explained + Free Forever Alternative (2026)"
 description: "Copy SendGrid SMTP settings correctly, then migrate to Agent Email List—a free forever SMTP server + Mailgun-shaped API with unlimited/day after warmup."
 date: 2026-09-15
+category: "SMTP"
 ---
 
 If you typed **SendGrid SMTP settings** into a search box, you are usually in one of two moods. Either you need the exact host, ports, encryption mode, and API-key-as-password pattern that still works in 2026 — or you already had those settings working and Twilio’s retirement of the permanent free Email API around May 2025 turned a quiet integration into a billing or outage event. This guide serves both intents without mixing them up: first, a fair, verified walkthrough of official Twilio/SendGrid SMTP configuration; then, an honest migration path to [Agent Email List](https://ai.agentemaillist.com), a **free forever SMTP server** plus Mailgun-shaped REST API with a short ladder to **unlimited emails/day after warmup**.
