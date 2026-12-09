@@ -38,8 +38,8 @@ defmodule EmailProvider.WarmupTest do
     end
 
     # A domain that maxes out rung 1 sends 5 days x 10 = 50 messages, so rung 2
-    # runs from 50 to 1,050, rung 3 from 1,050 to 2,050, rung 4 from 2,050 to
-    # 12,050. Each rung's number is its own, not a running lifetime total.
+    # runs from 50 to 150, rung 3 from 150 to 1,150, rung 4 from 1,150 to
+    # 11,150. Each rung's number is its own, not a running lifetime total.
     defp warmed(lifetime_sent) do
       user_fixture()
       |> domain_fixture()
@@ -47,55 +47,55 @@ defmodule EmailProvider.WarmupTest do
       |> set_warmup(%{lifetime_sent: lifetime_sent})
     end
 
-    test "stays on 20 a day until it has sent a thousand on that rung" do
-      assert {2, _} = Warmup.current_stage(warmed(1_049))
-      assert Warmup.daily_limit(warmed(1_049)) == 20
+    test "stays on 20 a day until it has sent a hundred on that rung" do
+      assert {2, _} = Warmup.current_stage(warmed(149))
+      assert Warmup.daily_limit(warmed(149)) == 20
     end
 
-    test "climbs to 100 a day after a thousand messages on the 20-a-day rung" do
-      assert {3, _} = Warmup.current_stage(warmed(1_050))
-      assert Warmup.daily_limit(warmed(1_050)) == 100
+    test "climbs to 100 a day after a hundred messages on the 20-a-day rung" do
+      assert {3, _} = Warmup.current_stage(warmed(150))
+      assert Warmup.daily_limit(warmed(150)) == 100
     end
 
     test "the 100-a-day rung needs a further thousand, not a thousand in total" do
       # The literal reading of "100/day until they hit 1000" would graduate here.
       # It does not: this rung wants its own 1,000 on top of the previous one.
-      assert Warmup.daily_limit(warmed(1_500)) == 100
-      assert Warmup.daily_limit(warmed(2_049)) == 100
-      assert Warmup.daily_limit(warmed(2_050)) == 1_000
+      assert Warmup.daily_limit(warmed(1_000)) == 100
+      assert Warmup.daily_limit(warmed(1_149)) == 100
+      assert Warmup.daily_limit(warmed(1_150)) == 1_000
     end
 
     test "the 1000-a-day rung needs a further ten thousand" do
-      assert {4, _} = Warmup.current_stage(warmed(2_050))
-      assert Warmup.daily_limit(warmed(12_049)) == 1_000
+      assert {4, _} = Warmup.current_stage(warmed(1_150))
+      assert Warmup.daily_limit(warmed(11_149)) == 1_000
     end
 
     test "is uncapped once every rung is behind it" do
-      assert {5, _} = Warmup.current_stage(warmed(12_050))
-      assert Warmup.daily_limit(warmed(12_050)) == :unlimited
+      assert {5, _} = Warmup.current_stage(warmed(11_150))
+      assert Warmup.daily_limit(warmed(11_150)) == :unlimited
     end
 
     test "a domain that trickled through rung 1 reaches rung 3 sooner" do
-      # Five days at one a day is five messages, so rung 2 runs 5 -> 1,005.
+      # Five days at one a day is five messages, so rung 2 runs 5 -> 105.
       trickled =
         user_fixture()
         |> domain_fixture()
         |> record_sending_days(5, 1)
-        |> set_warmup(%{lifetime_sent: 1_005})
+        |> set_warmup(%{lifetime_sent: 105})
 
       assert Warmup.daily_limit(trickled) == 100
       # The same lifetime total is still rung 2 for a domain that sent harder.
-      assert Warmup.daily_limit(warmed(1_005)) == 20
+      assert Warmup.daily_limit(warmed(105)) == 20
     end
 
     test "reports progress through the current rung, not a lifetime total" do
-      status = Warmup.status(warmed(1_300))
+      status = Warmup.status(warmed(400))
 
       assert status.stage == 3
       assert status.sent_this_stage == 250
       assert status.stage_target == 1_000
       assert status.remaining_this_stage == 750
-      assert status.graduates_at_lifetime_total == 2_050
+      assert status.graduates_at_lifetime_total == 1_150
     end
 
     test "warmup can be switched off for a domain" do

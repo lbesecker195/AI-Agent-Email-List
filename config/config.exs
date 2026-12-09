@@ -61,14 +61,14 @@ config :email_provider,
 # it was created.
 #
 # `{:stage_volume, n}` counts messages sent *while on that rung*. Each rung's
-# number is its own allowance, so a domain leaves the 20/day rung after 1,000
+# number is its own allowance, so a domain leaves the 20/day rung after 100
 # messages at 20/day and then leaves the 100/day rung after a further 1,000.
 # Use `{:lifetime_sent, n}` instead for a rung that should graduate at an
 # absolute lifetime total.
 config :email_provider, EmailProvider.Warmup,
   stages: [
     %{daily_limit: 10, until: {:sending_days, 5}},
-    %{daily_limit: 20, until: {:stage_volume, 1_000}},
+    %{daily_limit: 20, until: {:stage_volume, 100}},
     %{daily_limit: 100, until: {:stage_volume, 1_000}},
     %{daily_limit: 1_000, until: {:stage_volume, 10_000}},
     %{daily_limit: :unlimited, until: :never}

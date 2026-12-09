@@ -216,7 +216,7 @@ Agent Email List is **free forever**: SMTP server + Mailgun-shaped API without a
 | Rung | Cap / day | Graduates when |
 |------|-----------|----------------|
 | 1 | 10 | sending on 5 separate days |
-| 2 | 20 | 1,000 more messages sent on this rung |
+| 2 | 20 | 100 more messages sent on this rung |
 | 3 | 100 | 1,000 more messages sent on this rung |
 | 4 | 1,000 | 10,000 more messages sent on this rung |
 | 5 | unlimited | last rung |
