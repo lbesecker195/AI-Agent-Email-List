@@ -209,7 +209,14 @@ defmodule EmailProviderWeb.AdminControllerTest do
                "received" => 1,
                "sent_per_day" => sent_per_day,
                "received_per_day" => received_per_day,
-               "days" => 1
+               "days" => 1,
+               # Nothing delivered in this test, so the rates have nothing to
+               # divide by and the dashboard shows a dash rather than 0%.
+               "delivered" => 0,
+               "opened" => 0,
+               "clicked" => 0,
+               "open_rate" => nil,
+               "click_rate" => nil
              } = rows[busy.name]
 
       assert owner == user.email
