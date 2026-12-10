@@ -181,7 +181,8 @@ defmodule EmailProvider.Admin do
   end
 
   @doc """
-  Every registered domain, with the mail it has moved and its daily average.
+  Every registered domain, with the mail it has moved, its daily average and
+  how much of that mail was opened and clicked.
 
   "Sent" is outbound messages accepted for delivery, test mode excluded: a
   test-mode message runs the pipeline but never leaves, so counting it would
@@ -194,10 +195,25 @@ defmodule EmailProvider.Admin do
   zero, and a domain that went quiet a month ago drifts down rather than
   holding its old rate.
 
+  Open and click rates are against *delivered* mail, not against everything
+  accepted: a message the receiver never took cannot be opened, and dividing by
+  it would read as an engagement problem when the real problem is delivery.
+  Both are `nil` rather than `0.0` for a domain with nothing delivered, because
+  no opens out of no mail is not a nought per cent open rate.
+
+  Nothing in this service records an `opened` or `clicked` event yet. Domains
+  and messages carry `tracking_opens` and `tracking_clicks` flags and the send
+  API accepts Mailgun's `o:tracking-opens`, but nothing acts on them: there is
+  no tracking pixel and no link rewriting. So every rate here reads as nought
+  until something writes those events. The arithmetic is in place for the day
+  it does.
+
   One grouped pass over `messages`, like `busiest_domains/1`, and unbounded on
   purpose: the point of this view is that nothing is left off it.
   """
   def domain_activity(today \\ Date.utc_today()) do
+    engaged = engagement()
+
     Repo.all(
       from d in Domain,
         join: u in User,
@@ -207,11 +223,17 @@ defmodule EmailProvider.Admin do
         group_by: [d.id, u.id],
         order_by: [desc: count(m.id), asc: d.name],
         select: %{
+          id: d.id,
           name: d.name,
           state: d.state,
           owner: u.email,
           added: d.inserted_at,
           sent: filter(count(m.id), m.direction == "outbound" and m.test_mode == false),
+          delivered:
+            filter(
+              count(m.id),
+              m.direction == "outbound" and m.test_mode == false and not is_nil(m.delivered_at)
+            ),
           received: filter(count(m.id), m.direction == "inbound"),
           test_mode: filter(count(m.id), m.test_mode == true),
           last_message_at: max(m.inserted_at)
@@ -219,14 +241,54 @@ defmodule EmailProvider.Admin do
     )
     |> Enum.map(fn row ->
       days = max(Date.diff(today, DateTime.to_date(row.added)) + 1, 1)
+      %{opened: opened, clicked: clicked} = Map.get(engaged, row.id, %{opened: 0, clicked: 0})
 
       Map.merge(row, %{
         days: days,
         sent_per_day: Float.round(row.sent / days, 2),
-        received_per_day: Float.round(row.received / days, 2)
+        received_per_day: Float.round(row.received / days, 2),
+        opened: opened,
+        clicked: clicked,
+        open_rate: rate(opened, row.delivered),
+        click_rate: rate(clicked, row.delivered)
       })
     end)
   end
+
+  # Opens and clicks are counted in their own pass rather than joined into the
+  # one above: an event join multiplies the message rows, and every count on
+  # the row would silently inflate by however many events each message has.
+  #
+  # Counted by distinct message, so a recipient who opens the same mail six
+  # times is one open. A rate is the share of mail that was opened, and if
+  # repeat opens counted it could pass 100% and stop being a rate at all.
+  #
+  # Joined back to `messages` so the numerator and the denominator describe the
+  # same mail: an event against a test-mode or inbound message cannot count
+  # toward a rate whose denominator is outbound mail that was delivered.
+  defp engagement do
+    Repo.all(
+      from e in Event,
+        join: m in Message,
+        on: m.id == e.message_id,
+        where:
+          e.type in ["opened", "clicked"] and m.direction == "outbound" and
+            m.test_mode == false,
+        group_by: e.domain_id,
+        select: %{
+          domain_id: e.domain_id,
+          opened: filter(count(e.message_id, :distinct), e.type == "opened"),
+          clicked: filter(count(e.message_id, :distinct), e.type == "clicked")
+        }
+    )
+    |> Map.new(&{&1.domain_id, &1})
+  end
+
+  # Unknown, not nought: a domain with nothing delivered has no rate to report,
+  # and the dashboard shows a dash for it rather than a flat 0% that reads as
+  # mail nobody opened.
+  defp rate(_count, 0), do: nil
+  defp rate(count, delivered), do: Float.round(count * 100 / delivered, 1)
 
   @doc "Newest accounts, with what they have actually done."
   def recent_accounts(limit \\ 15) do

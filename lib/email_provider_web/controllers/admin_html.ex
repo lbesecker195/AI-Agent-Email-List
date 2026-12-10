@@ -25,15 +25,19 @@ defmodule EmailProviderWeb.AdminHTML do
   ## Two views, one shell
 
   `/admin` is the overview; `/admin/domains` lists every registered domain with
-  the mail it has sent and received and its daily averages. They share the
-  styles, the token gate and the small DOM helpers, and differ only in which
-  endpoint they read and how they draw it. The token lives in sessionStorage
+  the mail it has sent and received, its daily averages, and the share of its
+  delivered mail that was opened and clicked. They share the styles, the token
+  gate and the small DOM helpers, and differ only in which endpoint they read
+  and how they draw it. The token lives in sessionStorage
   under one key, so opening one view after the other does not ask again.
 
   The domains view is a single sortable, filterable table rather than tiles or
   bars: it is the one place nothing is left off, and the questions put to it —
-  who is sending the most, who has never sent, who went quiet — are answered by
-  sorting a column, not by reading a chart.
+  who is sending the most, who has never sent, who went quiet, whose mail nobody
+  opens — are answered by sorting a column, not by reading a chart. Its tiles
+  carry the service-wide figures the table cannot show by sorting, open and
+  click rate among them, each weighted by volume rather than averaged across
+  domains.
   """
 
   @doc "The overview shell."
@@ -205,8 +209,8 @@ defmodule EmailProviderWeb.AdminHTML do
       .more { margin: 0.8rem 0 0; font-size: 0.9rem; }
       .more a { text-decoration: none; }
 
-      /* Every domain is nine columns; it scrolls in its box rather than squeezing. */
-      table.wide { min-width: 60rem; }
+      /* Every domain is twelve columns; it scrolls in its box rather than squeezing. */
+      table.wide { min-width: 72rem; }
       table.wide th { white-space: nowrap; }
       td.nowrap { white-space: nowrap; }
       /* Sort controls are buttons for the keyboard, styled as the header text. */
@@ -470,9 +474,12 @@ defmodule EmailProviderWeb.AdminHTML do
         { key: "state", label: "State" },
         { key: "added", label: "Added", desc: true },
         { key: "sent", label: "Sent", num: true },
+        { key: "delivered", label: "Delivered", num: true },
         { key: "received", label: "Received", num: true },
         { key: "sent_per_day", label: "Sent / day", num: true },
         { key: "received_per_day", label: "Received / day", num: true },
+        { key: "open_rate", label: "Open rate", num: true },
+        { key: "click_rate", label: "Click rate", num: true },
         { key: "last_message_at", label: "Last message", desc: true }
       ];
       var rows = [], sortKey = null, sortDir = -1, filterText = "";
@@ -486,6 +493,13 @@ defmodule EmailProviderWeb.AdminHTML do
         return num(Math.round(n));
       }
 
+      // A rate against nothing delivered is unknown, not nought, and the server
+      // sends null for it. One decimal: the second one is noise on a figure
+      // that moves with every open.
+      function rate(n) {
+        return (n === null || n === undefined) ? "—" : n.toFixed(1) + "%";
+      }
+
       function day(iso) { return iso ? new Date(iso).toLocaleDateString() : "—"; }
 
       function cell(r, key) {
@@ -493,8 +507,9 @@ defmodule EmailProviderWeb.AdminHTML do
           case "state":
             return { node: el("span", "pill" + (r.state === "active" ? " active" : ""), r.state) };
           case "added": case "last_message_at": return day(r[key]);
-          case "sent": case "received": return num(r[key]);
+          case "sent": case "delivered": case "received": return num(r[key]);
           case "sent_per_day": case "received_per_day": return perDay(r[key]);
+          case "open_rate": case "click_rate": return rate(r[key]);
           default: return r[key];
         }
       }
@@ -578,8 +593,19 @@ defmodule EmailProviderWeb.AdminHTML do
           acc.sent += r.sent;
           acc.received += r.received;
           if (r.sent + r.received + r.test_mode > 0) acc.used += 1;
+          acc.delivered += r.delivered;
+          acc.opened += r.opened;
+          acc.clicked += r.clicked;
           return acc;
-        }, { sent: 0, received: 0, used: 0 });
+        }, { sent: 0, received: 0, used: 0, delivered: 0, opened: 0, clicked: 0 });
+
+        // Service-wide rates are recomputed from the totals rather than
+        // averaged from the per-domain rates: an average of rates weights a
+        // domain that delivered three messages the same as one that delivered
+        // thirty thousand.
+        function share(part) {
+          return totals.delivered ? rate(part * 100 / totals.delivered) : "—";
+        }
 
         dash.appendChild(el("div", "hero", num(rows.length)));
         dash.appendChild(el("p", "hero-label", "domains registered"));
@@ -588,7 +614,9 @@ defmodule EmailProviderWeb.AdminHTML do
           ["Mail sent", totals.sent, "test mode excluded"],
           ["Mail received", totals.received],
           ["Have carried mail", totals.used],
-          ["Never used", rows.length - totals.used]
+          ["Never used", rows.length - totals.used],
+          ["Open rate", share(totals.opened), "of mail delivered"],
+          ["Click rate", share(totals.clicked), "of mail delivered"]
         ]));
 
         dash.appendChild(section("Every domain"));
@@ -610,7 +638,12 @@ defmodule EmailProviderWeb.AdminHTML do
         dash.appendChild(el("p", "caveat",
           "Sent counts outbound messages accepted for delivery, test mode excluded; a " +
           "message to several recipients counts once. Per-day figures average every " +
-          "day since the domain was added, that day included."));
+          "day since the domain was added, that day included. Open and click rates " +
+          "are the share of delivered mail opened or clicked at least once, so a " +
+          "domain with nothing delivered shows no rate at all. Nothing records an " +
+          "open or a click yet — there is no tracking pixel and no link rewriting, " +
+          "whatever a domain's tracking flags say — so these stay at nought until " +
+          "something writes those events."));
 
         dash.appendChild(footer(d));
         draw();
