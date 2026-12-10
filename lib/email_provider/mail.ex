@@ -330,6 +330,11 @@ defmodule EmailProvider.Mail do
       subject: Keyword.get(fields, :subject),
       body_text: Keyword.get(fields, :text),
       body_html: Keyword.get(fields, :html),
+      # Kept so Delivery.Mime.render/2 can send the sender's own bytes
+      # rather than a reconstruction of them. The parsed bodies above are
+      # still stored, because the console and the stored-message endpoint
+      # read those.
+      mime_raw: params.mime_raw,
       headers: params.headers,
       variables: Keyword.get(fields, :variables, %{}),
       tags: params.tags,

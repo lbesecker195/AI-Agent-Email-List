@@ -28,7 +28,8 @@ defmodule EmailProvider.Mail.Params do
             test_mode: false,
             delivery_time: nil,
             tracking_opens: nil,
-            tracking_clicks: nil
+            tracking_clicks: nil,
+            mime_raw: nil
 
   @doc "Build from the raw params map. Returns `{:ok, params}` or `{:error, reason}`."
   @spec parse(map()) :: {:ok, t()} | {:error, String.t()}
@@ -50,7 +51,12 @@ defmodule EmailProvider.Mail.Params do
       template_variables: json_map(raw["t:variables"]),
       test_mode: yes?(raw["o:testmode"]),
       tracking_opens: tri_state(raw["o:tracking-opens"] || raw["o:tracking"]),
-      tracking_clicks: tri_state(raw["o:tracking-clicks"] || raw["o:tracking"])
+      tracking_clicks: tri_state(raw["o:tracking-clicks"] || raw["o:tracking"]),
+      # A caller who hands us a finished message gets that message on the
+      # wire. Parsing it down to a subject and two bodies, then building a
+      # fresh one, silently threw away every attachment and every inline
+      # picture: accepted with a 200, delivered without them.
+      mime_raw: first(raw["message"])
     }
 
     with {:ok, params} <- validate_from(params),

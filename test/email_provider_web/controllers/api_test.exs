@@ -141,6 +141,90 @@ defmodule EmailProviderWeb.ApiTest do
       assert [accepted] = body["accepted"]
       assert accepted["subject"] == "Raw one"
     end
+
+    test "a pre-built message keeps its attachments and inline pictures", %{
+      conn: conn,
+      domain: domain
+    } do
+      # Parsing raw MIME down to a subject and two bodies, then building a
+      # fresh message from those, dropped every attachment and every inline
+      # image while still answering 200. What goes on the wire has to be the
+      # bytes the caller handed us.
+      raw =
+        """
+        From: sender@#{domain.name}\r
+        To: recipient@elsewhere.test\r
+        Subject: With a file\r
+        MIME-Version: 1.0\r
+        Content-Type: multipart/mixed; boundary="outer"\r
+        \r
+        --outer\r
+        Content-Type: multipart/related; boundary="inner"\r
+        \r
+        --inner\r
+        Content-Type: text/html; charset=utf-8\r
+        \r
+        <p>Look</p><img src="cid:pic@#{domain.name}">\r
+        --inner\r
+        Content-Type: image/png\r
+        Content-Transfer-Encoding: base64\r
+        Content-ID: <pic@#{domain.name}>\r
+        Content-Disposition: inline\r
+        \r
+        iVBORw0KGgo=\r
+        --inner--\r
+        --outer\r
+        Content-Type: application/pdf\r
+        Content-Transfer-Encoding: base64\r
+        Content-Disposition: attachment; filename="brief.pdf"\r
+        \r
+        JVBERi0xLjQK\r
+        --outer--\r
+        """
+
+      conn = post(conn, "/v3/#{domain.name}/messages.mime", %{"message" => raw})
+      assert [accepted] = json_response(conn, 200)["accepted"]
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.get_by!(rfc_message_id: accepted["id"])
+
+      # Stored verbatim, so the renderer can put the original on the wire.
+      assert message.mime_raw =~ "brief.pdf"
+      assert message.mime_raw =~ "Content-ID: <pic@#{domain.name}>"
+
+      on_the_wire = EmailProvider.Delivery.Mime.render(message)
+      assert on_the_wire =~ "filename=\"brief.pdf\""
+      assert on_the_wire =~ "JVBERi0xLjQK"
+      assert on_the_wire =~ "iVBORw0KGgo="
+      assert on_the_wire =~ "multipart/related"
+
+      # The parsed body is still kept, because the console reads it.
+      assert message.body_html =~ "Look"
+    end
+
+    test "a message sent field by field is still built by the service", %{
+      conn: conn,
+      domain: domain
+    } do
+      conn =
+        post(conn, "/v3/#{domain.name}/messages", %{
+          "from" => "sender@#{domain.name}",
+          "to" => "recipient@elsewhere.test",
+          "subject" => "Built here",
+          "html" => "<p>hi</p>"
+        })
+
+      assert [accepted] = json_response(conn, 200)["accepted"]
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.get_by!(rfc_message_id: accepted["id"])
+
+      assert is_nil(message.mime_raw)
+      # Built by the renderer, so the body is base64 as it always was.
+      assert EmailProvider.Delivery.Mime.render(message) =~ Base.encode64("<p>hi</p>")
+    end
   end
 
   describe "domains" do
