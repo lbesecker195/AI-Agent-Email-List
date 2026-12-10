@@ -17,9 +17,16 @@ defmodule EmailProvider.Delivery.Tracking do
       link needs an anchor around it; rewriting text/plain would mean editing
       prose, and a bare tracking URL pasted into someone's signature is both
       ugly and obvious.
-    * **A raw-MIME send.** `/messages.mime` hands us bytes the caller composed
-      and DKIM signs exactly those bytes. Reaching into them would mean
-      re-parsing and re-assembling a message we were asked to relay verbatim.
+    * ~~A raw-MIME send.~~ No longer an exception, and the reason it was one
+      is worth keeping: `/messages.mime` hands us bytes the caller composed
+      and DKIM signs exactly what we emit. A customer who turned tracking on
+      for their domain, though, got `delivered` and nothing else for every
+      message sent that way - the flags were honoured on one path and
+      silently ignored on the other, which is worse than either answer.
+      `EmailProvider.Delivery.RawMime` resolves it by replacing one leaf
+      part: the HTML body comes back base64 with its
+      `Content-Transfer-Encoding` set to match, and every other byte,
+      boundary, part and header is the caller's own.
     * **Inbound mail.** Checked explicitly on `direction` rather than left to
       the fact that only the send path renders MIME, because that fact is a
       property of today's call graph and this is a property we want to hold.
@@ -68,7 +75,7 @@ defmodule EmailProvider.Delivery.Tracking do
   of every proxy between the reader and us, and the token is the whole point.
   """
 
-  alias EmailProvider.Mail.Message
+  alias EmailProvider.Delivery.RawMime
 
   # Separate salts, so an open token cannot be replayed at the click endpoint
   # or the other way about.
@@ -159,8 +166,8 @@ defmodule EmailProvider.Delivery.Tracking do
   would not have rewritten is not one we are willing to send a reader to on
   the strength of a token minted by an older version of these rules.
   """
-  def destination(%Message{body_html: html}, index) when is_integer(index) and index >= 0 do
-    case html |> links() |> Enum.at(index) do
+  def destination(message, index) when is_integer(index) and index >= 0 do
+    case message |> html_of() |> links() |> Enum.at(index) do
       nil ->
         :error
 
@@ -172,6 +179,36 @@ defmodule EmailProvider.Delivery.Tracking do
   end
 
   def destination(_message, _index), do: :error
+
+  @doc """
+  Whether instrumenting this message would do anything: outbound, with at
+  least one flag on.
+
+  Exposed because the raw-MIME path has to decide whether taking a message
+  apart is worth it before it starts, rather than parsing half a megabyte to
+  discover that every rewrite below is a no-op.
+  """
+  def wanted?(message) do
+    outbound?(message) and
+      (Map.get(message, :tracking_clicks) == true or
+         Map.get(message, :tracking_opens) == true)
+  end
+
+  # The body the rewrite ran over, whichever way the message was sent. A raw
+  # send keeps its bytes in `mime_raw` and leaves `body_html` empty, and a
+  # click token carries nothing but a position, so this has to answer with the
+  # same string the render path numbered or every click resolves to the wrong
+  # link.
+  defp html_of(%{body_html: html}) when is_binary(html) and html != "", do: html
+
+  defp html_of(%{mime_raw: raw}) when is_binary(raw) and raw != "" do
+    case RawMime.html(raw) do
+      {:ok, html} -> html
+      :error -> nil
+    end
+  end
+
+  defp html_of(_message), do: nil
 
   @doc "Mint the open token for a message."
   def open_token(%{id: id}), do: mint(@open_salt, Ecto.UUID.dump!(id))

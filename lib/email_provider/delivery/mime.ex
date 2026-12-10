@@ -8,6 +8,7 @@ defmodule EmailProvider.Delivery.Mime do
   produce signatures that are merely usually valid.
   """
 
+  alias EmailProvider.Delivery.RawMime
   alias EmailProvider.Delivery.Tracking
   alias EmailProvider.Mail.Message
 
@@ -15,8 +16,27 @@ defmodule EmailProvider.Delivery.Mime do
   @spec render(Message.t() | map(), keyword()) :: String.t()
   def render(message, opts \\ [])
 
-  def render(%{mime_raw: raw}, _opts) when is_binary(raw) and raw != "" do
-    normalize_newlines(raw)
+  def render(%{mime_raw: raw} = message, _opts) when is_binary(raw) and raw != "" do
+    normalized = normalize_newlines(raw)
+
+    # A raw send used to end here, which meant a customer could turn tracking
+    # on for their domain and get `delivered` and nothing else for every
+    # message - the flags were honoured on one send path and silently ignored
+    # on the other. `RawMime` replaces the HTML part and leaves every other
+    # byte alone, so what DKIM signs is still almost entirely the caller's own
+    # composition.
+    #
+    # Guarded before parsing: taking a message apart and re-encoding a part of
+    # it is real work on a 500 KB newsletter, and wasted on a send nobody
+    # asked to track.
+    if Tracking.wanted?(message) do
+      case RawMime.replace_html(normalized, &Tracking.apply_to(&1, message)) do
+        {:ok, instrumented} -> instrumented
+        :error -> normalized
+      end
+    else
+      normalized
+    end
   end
 
   def render(message, opts) do
