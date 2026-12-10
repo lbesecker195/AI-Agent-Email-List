@@ -8,6 +8,7 @@ defmodule EmailProvider.Delivery.Mime do
   produce signatures that are merely usually valid.
   """
 
+  alias EmailProvider.Delivery.Tracking
   alias EmailProvider.Mail.Message
 
   @doc "Build the full RFC 5322 message, CRLF line endings throughout."
@@ -29,10 +30,18 @@ defmodule EmailProvider.Delivery.Mime do
     header_block <> "\r\n\r\n" <> body
   end
 
-  @doc "The header list and body, kept separate so DKIM can sign each in its own way."
+  @doc """
+  The header list and body, kept separate so DKIM can sign each in its own way.
+
+  This is also where open and click tracking goes in, which is why it happens
+  here rather than when the message is stored: the row keeps the sender's own
+  HTML, and only the copy on the wire carries a pixel or a rewritten link. See
+  `EmailProvider.Delivery.Tracking`, which is a no-op unless the message asked
+  for it.
+  """
   def parts(message, opts \\ []) do
     text = Map.get(message, :body_text)
-    html = Map.get(message, :body_html)
+    html = message |> Map.get(:body_html) |> Tracking.apply_to(message)
 
     {content_headers, body} = body_for(text, html)
 

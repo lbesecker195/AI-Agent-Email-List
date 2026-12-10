@@ -201,12 +201,11 @@ defmodule EmailProvider.Admin do
   Both are `nil` rather than `0.0` for a domain with nothing delivered, because
   no opens out of no mail is not a nought per cent open rate.
 
-  Nothing in this service records an `opened` or `clicked` event yet. Domains
-  and messages carry `tracking_opens` and `tracking_clicks` flags and the send
-  API accepts Mailgun's `o:tracking-opens`, but nothing acts on them: there is
-  no tracking pixel and no link rewriting. So every rate here reads as nought
-  until something writes those events. The arithmetic is in place for the day
-  it does.
+  Both rates read as nought for a domain that has not switched tracking on,
+  which is most of them: `tracking_opens` and `tracking_clicks` are false by
+  default, and `EmailProvider.Delivery.Tracking` writes nothing for a message
+  that has not asked. A nought here is therefore usually an answer about what
+  the customer turned on rather than about how their mail was received.
 
   One grouped pass over `messages`, like `busiest_domains/1`, and unbounded on
   purpose: the point of this view is that nothing is left off it.

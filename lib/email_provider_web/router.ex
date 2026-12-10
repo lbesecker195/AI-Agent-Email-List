@@ -43,6 +43,19 @@ defmodule EmailProviderWeb.Router do
     plug :fetch_query_params
   end
 
+  # Open and click tracking. No `accepts` filter: a mail client fetching an
+  # image sends `Accept: image/*`, which an html- or json-only pipeline would
+  # refuse with a 406 before the controller could answer. No session and no CSRF
+  # either — there is nothing here to authenticate and no form to protect.
+  #
+  # Deliberately not through :analytics. These hits come from recipients' mail
+  # clients rather than from callers of this API, so they say nothing at all
+  # about adoption, and being the highest-volume endpoint we have they would
+  # drown everything that does.
+  pipeline :tracking do
+    plug :fetch_query_params
+  end
+
   pipeline :admin do
     plug :accepts, ["json"]
     plug EmailProviderWeb.Plugs.AdminAuth
@@ -228,6 +241,18 @@ defmodule EmailProviderWeb.Router do
 
     get "/stats", AdminController, :stats
     get "/domains/stats", AdminController, :domain_stats
+  end
+
+  # -- open and click tracking ---------------------------------------------
+  #
+  # Two segments and nothing in them but an opaque token, which is what keeps a
+  # recipient's address out of the logs of every proxy between their mail client
+  # and us. Short because this URL is pasted into other people's mail.
+  scope "/", EmailProviderWeb do
+    pipe_through :tracking
+
+    get "/o/:token", TrackingController, :open
+    get "/c/:token", TrackingController, :click
   end
 
   # -- the browser console -------------------------------------------------

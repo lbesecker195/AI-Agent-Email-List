@@ -33,6 +33,7 @@ defmodule EmailProvider.Mail do
     Domains,
     Moderation,
     Profiles,
+    RateLimit,
     Repo,
     Routes,
     SpamFilter,
@@ -563,6 +564,86 @@ defmodule EmailProvider.Mail do
     })
 
     event
+  end
+
+  @doc """
+  The message a tracking token points at, or `:error`.
+
+  Unscoped on purpose. Every other lookup here is narrowed to an account or a
+  domain because a caller presented a key; this one is reached by a recipient's
+  mail client, which has no account and no key, and the token is the whole of
+  the authority. It decrypts to a message id or it does not decrypt at all.
+  """
+  def tracked_message(id) when is_binary(id) do
+    case Repo.get(Message, id) do
+      nil -> :error
+      %Message{} = message -> {:ok, message}
+    end
+  end
+
+  def tracked_message(_id), do: :error
+
+  @doc """
+  Record that a tracked message was opened, at most once per message.
+
+  Returns `:recorded` for the first open and `:repeat` for every later fetch of
+  the same pixel.
+
+  Once, rather than per fetch, for three reasons. The dashboard counts distinct
+  messages, so repeats could never move a rate. A webhook receiver gets one
+  `opened` it can act on instead of a stream whose length is really a fact
+  about how often the reader's client re-renders a window. And one MIME body
+  goes to the whole envelope in a single send, so a token identifies a message
+  and not a person — a second hit cannot honestly be labelled as the same
+  reader returning or a different reader arriving, and an event that cannot be
+  labelled is better not written.
+
+  Two simultaneous first fetches can both pass the check and insert. Harmless:
+  the rate counts distinct messages either way, and paying for a lock or a
+  unique index to tidy up a row nobody counts twice is not worth it.
+  """
+  def record_open(%Message{} = message, payload \\ %{}) do
+    if opened?(message) do
+      :repeat
+    else
+      record_event(message, "opened", payload)
+      :recorded
+    end
+  end
+
+  defp opened?(%Message{id: id}) do
+    Repo.exists?(from e in Event, where: e.message_id == ^id and e.type == "opened")
+  end
+
+  # One message cannot be turned into unbounded webhook traffic. Nothing
+  # authenticates at the click endpoint, so a token in the wrong hands is a
+  # request we will answer as often as it is made, and every answer would
+  # otherwise be a row and a POST to a customer's endpoint. Per message rather
+  # than per link, so a message with fifty links does not get fifty budgets,
+  # and generous enough that a real recipient working through one email will
+  # never meet it.
+  @clicks_per_message_per_hour 120
+
+  @doc """
+  Record a click on a tracked link.
+
+  Every click, unlike opens: a click is a deliberate act on one named URL, so
+  the second one is a fact about the reader rather than about their mail
+  client, and which link was followed is the part a sender actually wanted.
+
+  Returns `:recorded`, or `:throttled` past the hourly ceiling for one message.
+  The caller redirects either way — a reader must always arrive where they were
+  going, and it is only the bookkeeping that stops.
+  """
+  def record_click(%Message{} = message, url, payload \\ %{}) do
+    case RateLimit.hit({:tracking_click, message.id}, @clicks_per_message_per_hour, 3_600) do
+      :ok ->
+        record_event(message, "clicked", Map.put(payload, "url", url))
+        :recorded
+
+      {:error, _retry_after} ->
+        :throttled
+    end
   end
 
   def get_message(%Domain{id: id}, storage_key) do
