@@ -141,6 +141,147 @@ defmodule EmailProviderWeb.ApiTest do
       assert [accepted] = body["accepted"]
       assert accepted["subject"] == "Raw one"
     end
+
+    test "a pre-built message keeps its attachments and inline pictures", %{
+      conn: conn,
+      domain: domain
+    } do
+      # Parsing raw MIME down to a subject and two bodies, then building a
+      # fresh message from those, dropped every attachment and every inline
+      # image while still answering 200. What goes on the wire has to be the
+      # bytes the caller handed us.
+      raw =
+        """
+        From: sender@#{domain.name}\r
+        To: recipient@elsewhere.test\r
+        Subject: With a file\r
+        MIME-Version: 1.0\r
+        Content-Type: multipart/mixed; boundary="outer"\r
+        \r
+        --outer\r
+        Content-Type: multipart/related; boundary="inner"\r
+        \r
+        --inner\r
+        Content-Type: text/html; charset=utf-8\r
+        \r
+        <p>Look</p><img src="cid:pic@#{domain.name}">\r
+        --inner\r
+        Content-Type: image/png\r
+        Content-Transfer-Encoding: base64\r
+        Content-ID: <pic@#{domain.name}>\r
+        Content-Disposition: inline\r
+        \r
+        iVBORw0KGgo=\r
+        --inner--\r
+        --outer\r
+        Content-Type: application/pdf\r
+        Content-Transfer-Encoding: base64\r
+        Content-Disposition: attachment; filename="brief.pdf"\r
+        \r
+        JVBERi0xLjQK\r
+        --outer--\r
+        """
+
+      conn = post(conn, "/v3/#{domain.name}/messages.mime", %{"message" => raw})
+      assert [accepted] = json_response(conn, 200)["accepted"]
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.get_by!(rfc_message_id: accepted["id"])
+
+      # Stored verbatim, so the renderer can put the original on the wire.
+      assert message.mime_raw =~ "brief.pdf"
+      assert message.mime_raw =~ "Content-ID: <pic@#{domain.name}>"
+
+      on_the_wire = EmailProvider.Delivery.Mime.render(message)
+      assert on_the_wire =~ "filename=\"brief.pdf\""
+      assert on_the_wire =~ "JVBERi0xLjQK"
+      assert on_the_wire =~ "iVBORw0KGgo="
+      assert on_the_wire =~ "multipart/related"
+
+      # The parsed body is still kept, because the console reads it.
+      assert message.body_html =~ "Look"
+    end
+
+    test "a message sent field by field is still built by the service", %{
+      conn: conn,
+      domain: domain
+    } do
+      conn =
+        post(conn, "/v3/#{domain.name}/messages", %{
+          "from" => "sender@#{domain.name}",
+          "to" => "recipient@elsewhere.test",
+          "subject" => "Built here",
+          "html" => "<p>hi</p>"
+        })
+
+      assert [accepted] = json_response(conn, 200)["accepted"]
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.get_by!(rfc_message_id: accepted["id"])
+        |> EmailProvider.Repo.preload(:attachments)
+
+      assert is_nil(message.mime_raw)
+      # Built by the renderer, so the body is base64 as it always was.
+      assert EmailProvider.Delivery.Mime.render(message) =~ Base.encode64("<p>hi</p>")
+    end
+  end
+
+  describe "a pre-built document cannot lie about who sent it" do
+    test "a From the account does not own is refused, whatever the form field says", %{
+      conn: conn,
+      domain: domain
+    } do
+      raw = """
+      From: Treasury <alerts@irs.gov>\r
+      To: victim@elsewhere.test\r
+      Subject: Your refund\r
+      Content-Type: text/plain; charset=utf-8\r
+      \r
+      Click here.\r
+      """
+
+      conn =
+        post(conn, "/v3/#{domain.name}/messages.mime", %{
+          # A legitimate address on a domain this account owns, next to a
+          # document that says something else entirely. The bytes go out as
+          # given, so the document is what has to be checked.
+          "from" => "billing@#{domain.name}",
+          "to" => "victim@elsewhere.test",
+          "message" => raw
+        })
+
+      assert json_response(conn, 403)["message"] =~ "must be an address at"
+      assert EmailProvider.Repo.aggregate(EmailProvider.Mail.Message, :count) == 0
+    end
+
+    test "a document with no From at all is refused", %{conn: conn, domain: domain} do
+      raw = "To: someone@elsewhere.test\r\nSubject: Anonymous\r\n\r\nNo sender.\r\n"
+
+      conn = post(conn, "/v3/#{domain.name}/messages.mime", %{"message" => raw})
+
+      assert json_response(conn, 400)["message"] =~ "From header"
+    end
+
+    test "the document's own From is used when it belongs to the account", %{
+      conn: conn,
+      domain: domain
+    } do
+      raw = """
+      From: Billing <billing@#{domain.name}>\r
+      To: customer@elsewhere.test\r
+      Subject: Invoice\r
+      Content-Type: text/plain; charset=utf-8\r
+      \r
+      Your invoice.\r
+      """
+
+      conn = post(conn, "/v3/#{domain.name}/messages.mime", %{"message" => raw})
+
+      assert [accepted] = json_response(conn, 200)["accepted"]
+      assert accepted["from"] =~ "billing@#{domain.name}"
+    end
   end
 
   describe "sending with files attached" do

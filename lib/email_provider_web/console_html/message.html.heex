@@ -71,7 +71,7 @@
     and a reader looking for a missing picture needs to be told which.
   --%>
   <p
-    :if={@has_original or @message.direction == "inbound"}
+    :if={@has_original || @message.direction == "inbound"}
     class="hint"
     style="margin: 0.6rem 0 0"
   >
@@ -80,11 +80,19 @@
       carried nothing needs no comment at all, and telling its sender that it
       "arrived already split into fields" would be nonsense.
     --%>
-    <span :if={@parts == {:ok, []} and @message.direction == "inbound"}>
+    <%!--
+      A plain-text message shows no pictures because there is no HTML for one
+      to sit in — a different answer from "its pictures went missing", and the
+      one a reader hunting for them needs first.
+    --%>
+    <span :if={!@body_html && @message.body_text && @message.direction == "inbound"}>
+      This message was sent as plain text only, so it has no pictures to show.
+    </span>
+    <span :if={@body_html && @parts == {:ok, []} && @message.direction == "inbound"}>
       This message carried no files of its own. Any pictures in it are hosted
       elsewhere and fetched by your browser when it displays the message.
     </span>
-    <span :if={@parts == :never_stored and @message.direction == "inbound"}>
+    <span :if={@parts == :never_stored && @message.direction == "inbound"}>
       This message reached us already split into fields rather than as a whole
       message, so anything it carried was never received and cannot be shown.
     </span>
