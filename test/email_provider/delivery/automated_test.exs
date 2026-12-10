@@ -15,9 +15,10 @@ defmodule EmailProvider.Delivery.AutomatedTest do
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
             "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
             "Mozilla/5.0 (X11; Linux x86_64; rv:156.0) Gecko/20100101 Firefox/156.0",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.51"
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/114.0.0.0 Safari/537.36 Edg/114.0.1823.51",
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0"
           ] do
-        assert Automated.classify(ua, 120) == :reader, "called #{ua} a machine"
+        assert Automated.classify(ua, 1800) == :reader, "called #{ua} a machine"
       end
     end
 
@@ -69,6 +70,41 @@ defmodule EmailProvider.Delivery.AutomatedTest do
 
       assert Automated.classify(doubled, 600) == {:automated, :malformed_user_agent}
       assert Automated.classify("Mozilla/5.0", 600) == {:automated, :malformed_user_agent}
+    end
+
+    test "a crawler that says where to complain about it" do
+      # Real string, counted as a reader by the first version of this module:
+      # VirusTotal detonating a link, an hour after delivery, from a user
+      # agent that announces itself twice over.
+      virustotal =
+        "Mozilla/5.0 (Linux; Android 13; Pixel 4a (5G) Build/TQ2A.230505.002; wv) " <>
+          "AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/112.0.5615.136 " <>
+          "Mobile Safari/537.36 GoogleApp/14.16.27.29.arm64 AppEngine-Google; " <>
+          "(+http://code.google.com/appengine; appid: s~virustotalcloud)"
+
+      assert Automated.classify(virustotal, 3607) == {:automated, :declared_bot}
+    end
+
+    test "a user agent that contradicts itself about which browser it is" do
+      # Edge moved to Chromium at 79 and to the `Edg/` token with it, so
+      # legacy `Edge/` beside Chrome 125 is a string no browser has emitted.
+      # Real, and an hour after delivery, so timing would never have caught it.
+      incoherent =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " <>
+          "Chrome/125.0.6422.60 Safari/537.36 Edge/12.246"
+
+      assert Automated.classify(incoherent, 3710) == {:automated, :malformed_user_agent}
+    end
+
+    test "the rule is precise enough to leave real EdgeHTML alone" do
+      # EdgeHTML's own user agent really did carry Chrome/42, which is older
+      # than the Chromium switch, so this pairing is coherent and the rule
+      # must not fire on it. Dated, not dishonest.
+      real_edge =
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) " <>
+          "Chrome/42.0.2311.135 Safari/537.36 Edge/12.246"
+
+      assert Automated.classify(real_edge, 3600) == :reader
     end
 
     test "a current browser that arrived too fast to be a person" do

@@ -1,5 +1,5 @@
 defmodule EmailProvider.Delivery.Automated do
-  @fast_seconds 30
+  @fast_seconds 120
 
   @moduledoc """
   Whether a tracking hit came from a person or from a machine on their behalf.
@@ -35,30 +35,44 @@ defmodule EmailProvider.Delivery.Automated do
       exact and cheap, and the ones that bother to say so deserve to be
       believed.
 
-    * **A malformed user agent.** Two `Mozilla/` tokens in one string, or a
+    * **An incoherent user agent.** A string that contradicts itself: two
+      `Mozilla/` tokens in one string, or a legacy `Edge/` token beside a
+      modern `Chrome/`, when Edge moved to Chromium - and to the `Edg/`
+      token - at version 79. Seen in the wild as
+      `Chrome/125.0.6422.60 ... Edge/12.246`. Also two `Mozilla/` tokens, or a
       bare `Mozilla/5.0` with no platform at all. No shipping browser emits
       either. Both are what a scanner's string-concatenation looks like.
 
-    * **Instant.** A hit within #{@fast_seconds} seconds of the message being delivered.
-      A person cannot be notified, look, decide and have their client fetch
-      the pixel that fast, and certainly not for every message in a campaign.
-      This is the signal that catches the fleets which pretend to be a
-      current browser, and the only one that does.
+    * **Instant.** A hit within #{@fast_seconds} seconds of the message being
+      delivered. A person cannot be notified, look, decide and have their
+      client fetch the pixel that fast, and certainly not for every message
+      in a campaign. This is the signal that catches the fleets which
+      pretend to be a current browser, and the only one that does.
 
   The threshold is a judgment and the first thing to revisit if these numbers
-  ever look wrong. Measured on live traffic when it was chosen: gateway hits
-  arrived in a median of 6 seconds and never later than 40, while everything
-  else had a median of 59 seconds and a tail past 11 minutes. Thirty seconds
-  sits in the gap. It will misread the rare person who happens to be looking
-  at their inbox as the mail lands - and their client, previewing a message
-  they have not read, is arguably not an opener either.
+  ever look wrong. Measured against 415 hits on a live campaign: the machine
+  clusters sit at 2-6 seconds (image prefetch), 31-93 seconds (link
+  detonation) and a tight band around an hour (a second scanning pass), each
+  one hit per recipient from dozens of addresses. The hits that look like
+  people - diverse clients, several per message, no clustering - run from
+  1,867 to 9,353 seconds. Nothing arrived between 93 and 1,867, so two
+  minutes sits in open ground rather than on a line.
+
+  The hour-late scanners are caught by their user agents instead, which is
+  why that list and this window have to work together: neither is sufficient,
+  and a machine that waits an hour cannot be told from a person by timing at
+  all.
+
+  It will still misread the rare person who opens within two minutes - and
+  their client, previewing a message they have not read, is arguably not an
+  opener either.
   """
 
   @bots ~w(
     bot crawler spider scanner preview proxy fetcher validator monitor
     googleimageproxy yahoomailproxy safelinks urldefense
     mimecast proofpoint barracuda forcepoint fireeye trendmicro symantec
-    messagelabs sophos cloudmark spamtitan
+    messagelabs sophos cloudmark spamtitan virustotal appengine-google
     curl wget okhttp headlesschrome phantomjs
     python-requests python-urllib go-http-client apache-httpclient java/
   )
@@ -122,11 +136,28 @@ defmodule EmailProvider.Delivery.Automated do
 
   defp declared_bot?(ua) do
     down = String.downcase(ua)
-    Enum.any?(@bots, &String.contains?(down, &1))
+
+    # `(+http://...)` is the convention a crawler uses to say where to
+    # complain about it. Anything polite enough to carry one is telling us
+    # exactly what it is.
+    String.contains?(down, "(+http") or Enum.any?(@bots, &String.contains?(down, &1))
   end
 
   defp malformed?(ua) do
-    String.trim(ua) == "Mozilla/5.0" or count_tokens(ua, "Mozilla/") > 1
+    String.trim(ua) == "Mozilla/5.0" or count_tokens(ua, "Mozilla/") > 1 or
+      legacy_edge_with_chromium?(ua)
+  end
+
+  # Edge became Chromium at 79 and took the `Edg/` token with it, so a legacy
+  # `Edge/` beside a Chrome newer than that is a string no browser has ever
+  # emitted.
+  defp legacy_edge_with_chromium?(ua) do
+    with [_, edge] <- Regex.run(~r{Edge/(\d+)}, ua),
+         [_, chrome] <- Regex.run(~r{Chrome/(\d+)}, ua) do
+      String.to_integer(edge) < 79 and String.to_integer(chrome) >= 79
+    else
+      _ -> false
+    end
   end
 
   defp count_tokens(ua, token), do: length(String.split(ua, token)) - 1
