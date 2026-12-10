@@ -22,6 +22,14 @@ defmodule EmailProviderWeb.TrackingController do
       arriving; not enough for us, or for a customer's webhook receiver, to
       hold where somebody was.
     * `url`, on a click — the destination, taken from the stored message.
+    * `automated` — whether this hit was a machine's rather than a person's,
+      decided by `EmailProvider.Delivery.Automated` from the user agent above
+      and how long after delivery the hit arrived. The single most useful
+      field on the event for anybody computing a rate, because most business
+      mail is fetched by a security gateway before its recipient ever sees
+      it.
+    * `automated-reason` — which signal decided that, for when a number needs
+      explaining. Absent on a reader's hit.
 
   Deliberately absent: the raw address, and any geolocation derived from it.
   Mailgun sends both. We do not have a source for location that is better
@@ -52,14 +60,14 @@ defmodule EmailProviderWeb.TrackingController do
   """
   use EmailProviderWeb, :controller
 
-  alias EmailProvider.Delivery.Tracking
+  alias EmailProvider.Delivery.{Automated, Tracking}
   alias EmailProvider.Mail
   alias EmailProviderWeb.Plugs.SignupLimit
 
   def open(conn, params) do
     with {:ok, id} <- Tracking.verify_open(params["token"]),
          {:ok, message} <- Mail.tracked_message(id) do
-      Mail.record_open(message, payload(conn))
+      Mail.record_open(message, payload(conn, message))
     end
 
     conn
@@ -72,7 +80,7 @@ defmodule EmailProviderWeb.TrackingController do
     with {:ok, id, index} <- Tracking.verify_click(params["token"]),
          {:ok, message} <- Mail.tracked_message(id),
          {:ok, url} <- Tracking.destination(message, index) do
-      Mail.record_click(message, url, payload(conn))
+      Mail.record_click(message, url, payload(conn, message))
 
       conn
       |> no_store()
@@ -82,12 +90,24 @@ defmodule EmailProviderWeb.TrackingController do
     end
   end
 
-  defp payload(conn) do
+  defp payload(conn, message) do
+    user_agent = conn |> get_req_header("user-agent") |> List.first()
+
     %{
-      "user-agent" => conn |> get_req_header("user-agent") |> List.first(),
+      "user-agent" => user_agent,
       "client-hash" => conn |> SignupLimit.client_ip() |> Tracking.client_hash()
     }
+    |> Map.merge(Automated.payload(user_agent, latency(message)))
   end
+
+  # Seconds between the message being delivered and this hit. nil when we have
+  # no delivery time to measure from, which `Automated` reads as unknown
+  # rather than as fast.
+  defp latency(%{delivered_at: %DateTime{} = delivered_at}) do
+    DateTime.diff(DateTime.utc_now(), delivered_at)
+  end
+
+  defp latency(_message), do: nil
 
   # A cached pixel is a hit we never see and a cached redirect is a click we
   # never see, so neither may be stored anywhere on the way.

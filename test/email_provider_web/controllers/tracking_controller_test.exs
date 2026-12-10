@@ -38,6 +38,8 @@ defmodule EmailProviderWeb.TrackingControllerTest do
     end
   end
 
+  @chrome "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15"
+
   # Send one message and hand back the HTML that actually reached the wire.
   defp deliver(user, domain, overrides) do
     {:ok, _} = TestSenders.Recording.start_link()
@@ -195,6 +197,181 @@ defmodule EmailProviderWeb.TrackingControllerTest do
       after
         Application.put_env(:email_provider, :admin_token, previous)
       end
+    end
+  end
+
+  describe "telling a reader from a machine" do
+    # Delivery happens inside the test, so every hit is a few milliseconds
+    # behind it and would read as instant. Backdating the delivery is what
+    # lets a hit happen at a human distance from it.
+    defp delivered_ago(message, seconds) do
+      message
+      |> Mail.Message.changeset(%{
+        delivered_at: DateTime.utc_now() |> DateTime.add(-seconds)
+      })
+      |> EmailProvider.Repo.update!()
+    end
+
+    test "a browser at a human distance from delivery is a reader", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      {message, html} = deliver(user, domain, %{"o:tracking-opens" => "yes"})
+      delivered_ago(message, 600)
+      [token] = tokens(html, "o")
+
+      conn
+      |> put_req_header("user-agent", @chrome)
+      |> get("/o/#{token}")
+
+      payload = event(domain, "opened").payload
+
+      assert payload["automated"] == false
+      refute Map.has_key?(payload, "automated-reason")
+    end
+
+    test "the same browser, six seconds after delivery, is not", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      {message, html} = deliver(user, domain, %{"o:tracking-opens" => "yes"})
+      delivered_ago(message, 6)
+      [token] = tokens(html, "o")
+
+      conn
+      |> put_req_header("user-agent", @chrome)
+      |> get("/o/#{token}")
+
+      payload = event(domain, "opened").payload
+
+      assert payload["automated"] == true
+      assert payload["automated-reason"] == "instant"
+    end
+
+    test "a gateway's fetch does not take the slot the reader would have filled", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      {message, html} = deliver(user, domain, %{"o:tracking-opens" => "yes"})
+      [token] = tokens(html, "o")
+
+      # The gateway vets the message on delivery.
+      conn
+      |> put_req_header("user-agent", "Mozilla/5.0 (compatible; MimecastScanner)")
+      |> get("/o/#{token}")
+
+      # Ten minutes later the person it was sent to opens it. Without a slot
+      # of their own this open was simply never written down, and the whole
+      # point of classifying was lost.
+      delivered_ago(message, 600)
+
+      conn
+      |> put_req_header("user-agent", @chrome)
+      |> get("/o/#{token}")
+
+      opens = domain |> Mail.list_events() |> Enum.filter(&(&1.type == "opened"))
+
+      assert length(opens) == 2
+      assert Enum.sort(Enum.map(opens, & &1.payload["automated"])) == [false, true]
+      assert Mail.engagement(domain).opened == 1
+      assert Mail.engagement(domain).read_opened == 1
+    end
+
+    test "a reader opening twice is still one open", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      {message, html} = deliver(user, domain, %{"o:tracking-opens" => "yes"})
+      delivered_ago(message, 600)
+      [token] = tokens(html, "o")
+
+      for _ <- 1..3 do
+        conn |> put_req_header("user-agent", @chrome) |> get("/o/#{token}")
+      end
+
+      opens = domain |> Mail.list_events() |> Enum.filter(&(&1.type == "opened"))
+      assert length(opens) == 1
+    end
+
+    test "a click carries the same verdict", %{conn: conn, user: user, domain: domain} do
+      {message, html} = deliver(user, domain, %{"o:tracking-clicks" => "yes"})
+      delivered_ago(message, 600)
+      [token | _] = tokens(html, "c")
+
+      conn
+      |> put_req_header("user-agent", "curl/8.4.0")
+      |> get("/c/#{token}")
+
+      payload = event(domain, "clicked").payload
+
+      assert payload["automated"] == true
+      assert payload["automated-reason"] == "not_a_mail_client"
+      assert is_binary(payload["url"])
+    end
+  end
+
+  describe "reclassifying what is already recorded" do
+    test "settles hits that predate classification, from the evidence they carry", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      {message, html} = deliver(user, domain, %{"o:tracking-opens" => "yes"})
+      delivered_ago(message, 600)
+      [token] = tokens(html, "o")
+
+      conn |> put_req_header("user-agent", @chrome) |> get("/o/#{token}")
+
+      # Strip the verdict to stand in for a hit recorded before any existed.
+      opened = event(domain, "opened")
+
+      opened
+      |> Ecto.Changeset.change(payload: Map.drop(opened.payload, ["automated"]))
+      |> EmailProvider.Repo.update!()
+
+      assert Mail.engagement(domain).read_opened == 0
+
+      assert %{examined: 1, changed: 1, readers: 1, automated: 0} =
+               Mail.reclassify_tracking_events()
+
+      assert Mail.engagement(domain).read_opened == 1
+      assert event(domain, "opened").payload["automated"] == false
+    end
+
+    test "running it again rewrites nothing", %{conn: conn, user: user, domain: domain} do
+      {message, html} = deliver(user, domain, %{"o:tracking-opens" => "yes"})
+      delivered_ago(message, 6)
+      [token] = tokens(html, "o")
+
+      conn |> put_req_header("user-agent", @chrome) |> get("/o/#{token}")
+
+      assert %{examined: 1, changed: 0, automated: 1} = Mail.reclassify_tracking_events()
+    end
+
+    test "a verdict that flips loses the reason it used to give", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      {message, html} = deliver(user, domain, %{"o:tracking-opens" => "yes"})
+      [token] = tokens(html, "o")
+
+      # Recorded as instant, because the hit landed on delivery.
+      conn |> put_req_header("user-agent", @chrome) |> get("/o/#{token}")
+      assert event(domain, "opened").payload["automated-reason"] == "instant"
+
+      # The delivery turns out to have been ten minutes earlier.
+      delivered_ago(message, 600)
+
+      assert %{changed: 1, readers: 1} = Mail.reclassify_tracking_events()
+
+      payload = event(domain, "opened").payload
+      assert payload["automated"] == false
+      refute Map.has_key?(payload, "automated-reason")
     end
   end
 

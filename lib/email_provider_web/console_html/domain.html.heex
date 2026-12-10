@@ -69,18 +69,22 @@
         <p style="margin: 0; font-size: 1.5rem; font-weight: 600">{@engagement.delivered}</p>
       </div>
       <div>
-        <p class="hint" style="margin: 0 0 0.15rem">Opened</p>
+        <p class="hint" style="margin: 0 0 0.15rem">Opened by a reader</p>
         <p style="margin: 0; font-size: 1.5rem; font-weight: 600">
-          {rate(@engagement.open_rate)}
+          {rate(@engagement.read_open_rate)}
         </p>
-        <p class="hint" style="margin: 0">{@engagement.opened} of them</p>
+        <p class="hint" style="margin: 0">
+          {@engagement.read_opened} of them · {@engagement.opened} counting machines
+        </p>
       </div>
       <div>
-        <p class="hint" style="margin: 0 0 0.15rem">Clicked</p>
+        <p class="hint" style="margin: 0 0 0.15rem">Clicked by a reader</p>
         <p style="margin: 0; font-size: 1.5rem; font-weight: 600">
-          {rate(@engagement.click_rate)}
+          {rate(@engagement.read_click_rate)}
         </p>
-        <p class="hint" style="margin: 0">{@engagement.clicked} of them</p>
+        <p class="hint" style="margin: 0">
+          {@engagement.read_clicked} of them · {@engagement.clicked} counting machines
+        </p>
       </div>
     </div>
 
@@ -89,6 +93,22 @@
       reopened, and test-mode sends are left out of both sides. An open needs
       the recipient's mail client to load images, so treat these as a floor
       rather than a count.
+    </p>
+
+    <%!--
+      The headline figure excludes machines on purpose. Both numbers are
+      shown because the gap between them is itself worth seeing: a campaign
+      where almost every open is a machine is reaching corporate mailboxes
+      whose gateways vet mail before anyone sees it, which says nothing
+      about the mail and everything about the list.
+    --%>
+    <p class="hint" style="margin: 0.5rem 0 0">
+      Most mail to a work address is fetched twice: once by the security
+      gateway in front of the mailbox, which loads every image and follows
+      every link to vet it, and later by the person, if they open it at all.
+      Only the second is a reader. We tell them apart by what did the
+      fetching and how long after delivery it arrived, and we record one of
+      each, so a gateway cannot take the slot a reader would have filled.
     </p>
   </div>
 

@@ -53,6 +53,38 @@ defmodule EmailProvider.Release do
     end
   end
 
+  @doc """
+  Decide, for every tracking hit already recorded, whether it was a person's.
+
+  Run on the server against the built release:
+
+      bin/email_provider eval 'EmailProvider.Release.reclassify_tracking()'
+
+  Classification happens when a hit is recorded, so this is for the two cases
+  where that is not enough: hits from before it existed, and hits whose
+  verdict was drawn by a version of `EmailProvider.Delivery.Automated` that
+  has since been improved. Every signal it reads - the user agent, and how
+  long after delivery the hit arrived - is still on the event, which is why
+  the verdict can be redrawn at all.
+
+  Re-runnable, and only rewrites a verdict that actually changed, so running
+  it twice is free. Prints what moved.
+  """
+  def reclassify_tracking do
+    load_app()
+
+    {:ok, result, _} =
+      Ecto.Migrator.with_repo(EmailProvider.Repo, fn _repo ->
+        EmailProvider.Mail.reclassify_tracking_events()
+      end)
+
+    %{examined: examined, changed: changed, readers: readers, automated: automated} = result
+
+    IO.puts("examined #{examined} hits, rewrote #{changed}")
+    IO.puts("now: #{readers} from readers, #{automated} from machines")
+    result
+  end
+
   defp repos do
     Application.fetch_env!(@app, :ecto_repos)
   end
