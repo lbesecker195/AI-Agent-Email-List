@@ -70,12 +70,21 @@
     three different things — carried nothing, never received, cannot be read —
     and a reader looking for a missing picture needs to be told which.
   --%>
-  <p class="hint" style="margin: 0.6rem 0 0">
-    <span :if={@parts == {:ok, []}}>
+  <p
+    :if={@has_original or @message.direction == "inbound"}
+    class="hint"
+    style="margin: 0.6rem 0 0"
+  >
+    <%!--
+      Only received mail needs the first explanation. A message you sent that
+      carried nothing needs no comment at all, and telling its sender that it
+      "arrived already split into fields" would be nonsense.
+    --%>
+    <span :if={@parts == {:ok, []} and @message.direction == "inbound"}>
       This message carried no files of its own. Any pictures in it are hosted
       elsewhere and fetched by your browser when it displays the message.
     </span>
-    <span :if={@parts == :never_stored}>
+    <span :if={@parts == :never_stored and @message.direction == "inbound"}>
       This message reached us already split into fields rather than as a whole
       message, so anything it carried was never received and cannot be shown.
     </span>

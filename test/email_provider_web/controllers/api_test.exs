@@ -143,6 +143,127 @@ defmodule EmailProviderWeb.ApiTest do
     end
   end
 
+  describe "sending with files attached" do
+    # Mailgun clients post files as multipart uploads, so the test has to as
+    # well: a map of strings would exercise a path real callers never take.
+    defp upload(name, content_type, data) do
+      path = Path.join(System.tmp_dir!(), "#{System.unique_integer([:positive])}-#{name}")
+      File.write!(path, data)
+      on_exit(fn -> File.rm(path) end)
+      %Plug.Upload{path: path, filename: name, content_type: content_type}
+    end
+
+    test "an attachment reaches the wire", %{conn: conn, domain: domain} do
+      conn =
+        post(conn, "/v3/#{domain.name}/messages", %{
+          "from" => "billing@#{domain.name}",
+          "to" => "customer@example.com",
+          "subject" => "Invoice",
+          "text" => "Attached.",
+          "attachment" => upload("invoice.pdf", "application/pdf", "%PDF-1.4 fake")
+        })
+
+      assert [accepted] = json_response(conn, 200)["accepted"]
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.get_by!(rfc_message_id: accepted["id"])
+        |> EmailProvider.Repo.preload(:attachments)
+
+      assert [stored] = message.attachments
+      assert stored.filename == "invoice.pdf"
+      assert stored.content_type == "application/pdf"
+      assert stored.disposition == "attachment"
+      assert stored.data == "%PDF-1.4 fake"
+
+      wire = EmailProvider.Delivery.Mime.render(message)
+      assert wire =~ "multipart/mixed"
+      assert wire =~ ~s(filename="invoice.pdf")
+      assert wire =~ Base.encode64("%PDF-1.4 fake")
+    end
+
+    test "several files and an inline picture all arrive", %{conn: conn, domain: domain} do
+      conn =
+        post(conn, "/v3/#{domain.name}/messages", %{
+          "from" => "billing@#{domain.name}",
+          "to" => "customer@example.com",
+          "subject" => "Invoice",
+          "html" => ~s(<p>See <img src="cid:logo.png"></p>),
+          "attachment" => [
+            upload("invoice.pdf", "application/pdf", "one"),
+            upload("terms.txt", "text/plain", "two")
+          ],
+          "inline" => upload("logo.png", "image/png", "three")
+        })
+
+      assert [accepted] = json_response(conn, 200)["accepted"]
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.get_by!(rfc_message_id: accepted["id"])
+        |> EmailProvider.Repo.preload(:attachments)
+
+      assert length(message.attachments) == 3
+      inline = Enum.find(message.attachments, &(&1.disposition == "inline"))
+      assert inline.filename == "logo.png"
+      # Mailgun's rule: an inline part is referenced as cid: its filename.
+      assert inline.content_id == "logo.png"
+
+      wire = EmailProvider.Delivery.Mime.render(message)
+      assert wire =~ "Content-ID: <logo.png>"
+      assert wire =~ ~s(filename="terms.txt")
+    end
+
+    test "a send too large to carry is refused, not quietly trimmed", %{
+      conn: conn,
+      domain: domain
+    } do
+      big = :binary.copy("x", 19_000_000)
+
+      conn =
+        post(conn, "/v3/#{domain.name}/messages", %{
+          "from" => "billing@#{domain.name}",
+          "to" => "customer@example.com",
+          "subject" => "Too big",
+          "text" => "Attached.",
+          "attachment" => upload("huge.bin", "application/octet-stream", big)
+        })
+
+      body = json_response(conn, 400)
+      assert body["message"] =~ "over the 25 MB a message may carry"
+      assert EmailProvider.Repo.aggregate(EmailProvider.Mail.Message, :count) == 0
+    end
+
+    test "tracking still applies to a message that carries files", %{
+      conn: conn,
+      domain: domain
+    } do
+      conn =
+        post(conn, "/v3/#{domain.name}/messages", %{
+          "from" => "billing@#{domain.name}",
+          "to" => "customer@example.com",
+          "subject" => "Invoice",
+          "html" => ~s(<p><a href="https://example.com/pay">Pay</a></p>),
+          "o:tracking" => "yes",
+          "attachment" => upload("invoice.pdf", "application/pdf", "%PDF")
+        })
+
+      assert [accepted] = json_response(conn, 200)["accepted"]
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.get_by!(rfc_message_id: accepted["id"])
+        |> EmailProvider.Repo.preload(:attachments)
+
+      wire = EmailProvider.Delivery.Mime.render(message)
+      # Wrapping the body in a multipart must not cost the rewrite: the link
+      # goes out pointing at this service, and the file is there too.
+      refute wire =~ Base.encode64(~s(<p><a href="https://example.com/pay">Pay</a></p>))
+      assert wire =~ "multipart/mixed"
+      assert wire =~ Base.encode64("%PDF")
+    end
+  end
+
   describe "domains" do
     test "lists them", %{conn: conn, domain: domain} do
       body = conn |> get("/v3/domains") |> json_response(200)

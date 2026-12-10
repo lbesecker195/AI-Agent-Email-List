@@ -376,7 +376,12 @@ Everything below needs a key.
 
 **Messages**
 - `POST /v3/:domain/messages` — send
-- `POST /v3/:domain/messages.mime` — send pre-built MIME
+- `POST /v3/:domain/messages.mime` — send pre-built MIME; `message` is a form
+  field holding the whole document, not a file upload
+- Files go on an ordinary send as multipart uploads: `attachment` for a file to
+  download, `inline` for a picture the HTML shows as `cid:<filename>`. Repeat
+  either for several. Over 25 MB once encoded for mail is refused outright
+  rather than sent without them
 - `GET /v3/:domain/messages` — list; `folder`, `direction`, `limit`
 - `GET /v3/domains/:domain/messages/:key` — one stored message, with bodies
 
