@@ -1016,7 +1016,8 @@ defmodule EmailProvider.Mail do
     verdict =
       Automated.payload(
         event.payload["user-agent"],
-        hit_latency(event.occurred_at, delivered_at)
+        hit_latency(event.occurred_at, delivered_at),
+        if(event.type == "clicked", do: :click, else: :open)
       )
 
     payload = Map.merge(event.payload, verdict) |> drop_stale_reason(verdict)

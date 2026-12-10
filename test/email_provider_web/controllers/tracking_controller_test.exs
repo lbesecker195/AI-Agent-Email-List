@@ -297,6 +297,22 @@ defmodule EmailProviderWeb.TrackingControllerTest do
       assert length(opens) == 1
     end
 
+    test "a click seconds after delivery is still a reader", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      # The message was delivered moments ago, which for an open would read as
+      # the gateway prefetching. A click is a deliberate act and people
+      # perform it promptly, so the same timing means the opposite here.
+      {_message, html} = deliver(user, domain, %{"o:tracking-clicks" => "yes"})
+      [token | _] = tokens(html, "c")
+
+      conn |> put_req_header("user-agent", @chrome) |> get("/c/#{token}")
+
+      assert event(domain, "clicked").payload["automated"] == false
+    end
+
     test "a click carries the same verdict", %{conn: conn, user: user, domain: domain} do
       {message, html} = deliver(user, domain, %{"o:tracking-clicks" => "yes"})
       delivered_ago(message, 600)

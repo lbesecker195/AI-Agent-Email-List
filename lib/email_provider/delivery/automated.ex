@@ -1,5 +1,5 @@
 defmodule EmailProvider.Delivery.Automated do
-  @fast_seconds 120
+  @fast_seconds 30
 
   @moduledoc """
   Whether a tracking hit came from a person or from a machine on their behalf.
@@ -43,29 +43,41 @@ defmodule EmailProvider.Delivery.Automated do
       bare `Mozilla/5.0` with no platform at all. No shipping browser emits
       either. Both are what a scanner's string-concatenation looks like.
 
-    * **Instant.** A hit within #{@fast_seconds} seconds of the message being
-      delivered. A person cannot be notified, look, decide and have their
-      client fetch the pixel that fast, and certainly not for every message
-      in a campaign. This is the signal that catches the fleets which
-      pretend to be a current browser, and the only one that does.
+    * **Instant, and only for an open.** A pixel fetched within
+      #{@fast_seconds} seconds of delivery was fetched by the gateway, not by
+      a person who was notified, looked and decided. This catches the fleets
+      that pretend to be a current browser, and it is the only signal that
+      does.
 
-  The threshold is a judgment and the first thing to revisit if these numbers
-  ever look wrong. Measured against 415 hits on a live campaign: the machine
-  clusters sit at 2-6 seconds (image prefetch), 31-93 seconds (link
-  detonation) and a tight band around an hour (a second scanning pass), each
-  one hit per recipient from dozens of addresses. The hits that look like
-  people - diverse clients, several per message, no clustering - run from
-  1,867 to 9,353 seconds. Nothing arrived between 93 and 1,867, so two
-  minutes sits in open ground rather than on a line.
+      It is deliberately not applied to a click, which is the correction
+      this module most needed. A click is a deliberate act, and people
+      perform it promptly: measured against 274 clicks, the ones arriving
+      inside two minutes came from 86 recipients at 1.7 clicks each, on 14
+      different Chrome builds, and *from the same egress addresses as the
+      gateway that had prefetched the images* - which is where the recipient
+      sits. The ones arriving an hour later came from 14 recipients at 8.4
+      clicks each, under 34 different user agents, from addresses with no
+      relation to the recipient's network at all.
 
-  The hour-late scanners are caught by their user agents instead, which is
-  why that list and this window have to work together: neither is sufficient,
-  and a machine that waits an hour cannot be told from a person by timing at
-  all.
+      So for clicks the timing says close to the opposite of what it says
+      for opens: fast is a person at their desk, slow is a sandbox working
+      through every link. Treating a quick click as machine traffic
+      discarded most of the real ones.
 
-  It will still misread the rare person who opens within two minutes - and
-  their client, previewing a message they have not read, is arguably not an
-  opener either.
+  The window is a judgment and the first thing to revisit if these numbers
+  ever look wrong. Measured against 496 hits on a live campaign, image
+  prefetch arrives in 2 to 6 seconds, which is what thirty seconds is drawn
+  around. A wider window was tried and withdrawn: at two minutes it swept up
+  the clicks of 86 real recipients, which is how the mistake was found.
+
+  Timing cannot catch the machines that wait. A sandbox detonating links an
+  hour after delivery looks, in time alone, exactly like somebody reading
+  their mail after lunch; what gives it away is its user agent, how many
+  links it follows, and that it reaches us from a network with no relation
+  to the recipient's. The first of those is checked above. The other two are
+  aggregates rather than properties of one hit, so they belong in a report
+  and not in this function - and until they exist, this module undercounts
+  the slow machines and says so rather than pretending otherwise.
   """
 
   @bots ~w(
@@ -91,24 +103,25 @@ defmodule EmailProvider.Delivery.Automated do
   has no delivery time yet - an open can beat its own delivery confirmation,
   and an unknown latency is not a fast one.
   """
-  @spec classify(String.t() | nil, number() | nil) :: :reader | {:automated, reason()}
-  def classify(user_agent, latency \\ nil)
+  @spec classify(String.t() | nil, number() | nil, :open | :click) ::
+          :reader | {:automated, reason()}
+  def classify(user_agent, latency \\ nil, kind \\ :open)
 
-  def classify(user_agent, latency) do
+  def classify(user_agent, latency, kind) do
     cond do
       blank?(user_agent) -> {:automated, :no_user_agent}
       not browser_shaped?(user_agent) -> {:automated, :not_a_mail_client}
       declared_bot?(user_agent) -> {:automated, :declared_bot}
       malformed?(user_agent) -> {:automated, :malformed_user_agent}
-      instant?(latency) -> {:automated, :instant}
+      kind == :open and instant?(latency) -> {:automated, :instant}
       true -> :reader
     end
   end
 
   @doc "True when the hit was not a person's."
-  @spec automated?(String.t() | nil, number() | nil) :: boolean()
-  def automated?(user_agent, latency \\ nil) do
-    match?({:automated, _}, classify(user_agent, latency))
+  @spec automated?(String.t() | nil, number() | nil, :open | :click) :: boolean()
+  def automated?(user_agent, latency \\ nil, kind \\ :open) do
+    match?({:automated, _}, classify(user_agent, latency, kind))
   end
 
   @doc "The window inside which a hit cannot have been a person's, in seconds."
@@ -121,9 +134,9 @@ defmodule EmailProvider.Delivery.Automated do
   `automated` is what every consumer reads, the webhook receivers included.
   `automated-reason` is for us, when a number needs explaining.
   """
-  @spec payload(String.t() | nil, number() | nil) :: map()
-  def payload(user_agent, latency \\ nil) do
-    case classify(user_agent, latency) do
+  @spec payload(String.t() | nil, number() | nil, :open | :click) :: map()
+  def payload(user_agent, latency \\ nil, kind \\ :open) do
+    case classify(user_agent, latency, kind) do
       :reader -> %{"automated" => false}
       {:automated, reason} -> %{"automated" => true, "automated-reason" => to_string(reason)}
     end
