@@ -37,8 +37,21 @@ defmodule EmailProviderWeb.Endpoint do
   plug Plug.RequestId
   plug Plug.Telemetry, event_prefix: [:phoenix, :endpoint]
 
+  # `length` has to clear the 25 MB a message may carry, measured after base64
+  # has added its third: the parser reads the body first, so a limit below that
+  # cap would reject a legal send here, with Plug's 413, before the cap could
+  # answer with the 400 that says what the limit is.
+  #
+  # `multipart_to_params` is what lets `attachment` and `inline` repeat once
+  # per file, the way Mailgun's clients post them. See
+  # `EmailProviderWeb.Multipart`.
   plug Plug.Parsers,
-    parsers: [:urlencoded, :multipart, :json],
+    parsers: [
+      :urlencoded,
+      {:multipart,
+       length: 34_000_000, multipart_to_params: {EmailProviderWeb.Multipart, :to_params, []}},
+      :json
+    ],
     pass: ["*/*"],
     json_decoder: Phoenix.json_library()
 
