@@ -60,10 +60,55 @@ defmodule EmailProviderWeb.ConsoleController do
         render(conn, :domain,
           domain: domain,
           records: Domains.dns_records(domain),
-          warmup: Warmup.status(domain)
+          warmup: Warmup.status(domain),
+          engagement: Mail.engagement(domain)
         )
     end
   end
+
+  @doc """
+  POST /domains/:name/tracking
+
+  Turn open and click tracking on or off for a domain.
+
+  Both are on for a new domain, which is a choice made for the owner, so the
+  owner needs somewhere to unmake it. Tracking puts a pixel and rewritten
+  links into mail sent to other people, and that is not a decision this
+  service should take and then hide.
+  """
+  def update_tracking(conn, %{"name" => name} = params) do
+    case Domains.get_user_domain(conn.assigns.current_user, name) do
+      nil ->
+        conn |> put_flash(:error, "No such domain.") |> redirect(to: "/domains")
+
+      domain ->
+        attrs = %{
+          "tracking_opens" => params["tracking_opens"] == "yes",
+          "tracking_clicks" => params["tracking_clicks"] == "yes"
+        }
+
+        case Domains.update_domain(domain, attrs) do
+          {:ok, updated} ->
+            conn
+            |> put_flash(:info, tracking_message(updated))
+            |> redirect(to: "/domains/#{name}")
+
+          {:error, _changeset} ->
+            conn
+            |> put_flash(:error, "That could not be saved.")
+            |> redirect(to: "/domains/#{name}")
+        end
+    end
+  end
+
+  defp tracking_message(%{tracking_opens: false, tracking_clicks: false}),
+    do: "Tracking is off. Mail from this domain carries no pixel and no rewritten links."
+
+  defp tracking_message(%{tracking_opens: true, tracking_clicks: true}),
+    do: "Tracking is on for opens and clicks."
+
+  defp tracking_message(%{tracking_opens: true}), do: "Opens are tracked; clicks are not."
+  defp tracking_message(_domain), do: "Clicks are tracked; opens are not."
 
   def verify_domain(conn, %{"name" => name}) do
     case Domains.get_user_domain(conn.assigns.current_user, name) do

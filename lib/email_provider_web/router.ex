@@ -275,6 +275,7 @@ defmodule EmailProviderWeb.Router do
     post "/domains", ConsoleController, :create_domain
     get "/domains/:name", ConsoleController, :domain
     post "/domains/:name/verify", ConsoleController, :verify_domain
+    post "/domains/:name/tracking", ConsoleController, :update_tracking
 
     get "/send", ConsoleController, :send_form
     post "/send", ConsoleController, :send_message

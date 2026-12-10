@@ -65,6 +65,26 @@ label {
   color: var(--ink);
 }
 
+/* A checkbox whose label is a sentence rather than a field name. The uppercase
+   mono treatment above is for short labels over an input; applied to a line of
+   prose it is simply hard to read. */
+label.choice {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 400;
+  text-transform: none;
+  letter-spacing: normal;
+  color: var(--ink);
+}
+
+label.choice input {
+  width: auto;
+  margin: 0;
+}
+
 input,
 textarea,
 select {

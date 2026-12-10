@@ -16,6 +16,16 @@ defmodule EmailProviderWeb.ConsoleHTML do
   embed_templates "console_html/*"
 
   @doc """
+  A percentage for the page, or a dash when there is no rate to show.
+
+  `nil` means nothing was delivered, which is not a rate of nought: a domain
+  that has sent nothing has no open rate, and printing 0.0% to somebody who
+  set their domain up an hour ago reads as a fault rather than an absence.
+  """
+  def rate(nil), do: "—"
+  def rate(percentage), do: :erlang.float_to_binary(percentage, decimals: 1) <> "%"
+
+  @doc """
   The shared chrome.
 
   The navigation only appears for a signed-in visitor, so the login and signup

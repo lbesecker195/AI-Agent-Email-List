@@ -214,13 +214,35 @@ defmodule EmailProviderWeb.TrackingControllerTest do
   end
 
   describe "an untracked send" do
-    test "is the default: no pixel, no rewritten link", %{user: user, domain: domain} do
+    test "happens when the domain has tracking switched off", %{user: user, domain: domain} do
+      {:ok, domain} =
+        EmailProvider.Domains.update_domain(domain, %{
+          "tracking_opens" => false,
+          "tracking_clicks" => false
+        })
+
       {_message, html} = deliver(user, domain, %{})
 
       assert tokens(html, "o") == []
       assert tokens(html, "c") == []
       assert html =~ "https://docs.example.test/start?a=1&amp;b=2"
       assert types(domain) == ["accepted", "delivered"]
+    end
+
+    test "is no longer what a new domain does: tracking is on unless turned off", %{
+      user: user,
+      domain: domain
+    } do
+      # The default changed deliberately. A domain nobody has configured now
+      # counts opens and clicks, which is what makes the rate on its own page
+      # mean anything.
+      assert domain.tracking_opens
+      assert domain.tracking_clicks
+
+      {_message, html} = deliver(user, domain, %{})
+
+      assert [_pixel] = tokens(html, "o")
+      assert [_link] = tokens(html, "c")
     end
 
     test "stays untracked when the caller says no over a domain that says yes", %{

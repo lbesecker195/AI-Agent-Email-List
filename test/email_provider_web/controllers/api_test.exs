@@ -355,6 +355,71 @@ defmodule EmailProviderWeb.ApiTest do
       assert wire =~ ~s(filename="terms.txt")
     end
 
+    # The test above hands `post/3` a map, and a map of uploads never reaches
+    # Plug's multipart parser: it lands in `conn.params` as written. So a list
+    # under "attachment" asserts on what the parser *would* have built, and
+    # stays green whether or not it builds it. For sixteen inline pictures it
+    # did not: a repeated field name overwrites, so the sixteenth arrived and
+    # the rest were gone, with a 200 and no warning. This one posts bytes.
+    defp wire_part(boundary, {name, nil, _content_type, data}) do
+      "--#{boundary}\r\n" <>
+        ~s(Content-Disposition: form-data; name="#{name}"\r\n\r\n) <> data <> "\r\n"
+    end
+
+    defp wire_part(boundary, {name, filename, content_type, data}) do
+      "--#{boundary}\r\n" <>
+        ~s(Content-Disposition: form-data; name="#{name}"; filename="#{filename}"\r\n) <>
+        "Content-Type: #{content_type}\r\n\r\n" <> data <> "\r\n"
+    end
+
+    defp wire_body(boundary, parts) do
+      Enum.map_join(parts, &wire_part(boundary, &1)) <> "--#{boundary}--\r\n"
+    end
+
+    test "a repeated field carries every file, not only the last", %{
+      conn: conn,
+      domain: domain
+    } do
+      boundary = "--test#{System.unique_integer([:positive])}"
+
+      body =
+        wire_body(boundary, [
+          {"from", nil, nil, "briefing@#{domain.name}"},
+          {"to", nil, nil, "reader@example.com"},
+          {"subject", nil, nil, "Three pictures"},
+          {"html", nil, nil,
+           ~s(<img src="cid:one.png"><img src="cid:two.png"><img src="cid:three.png">)},
+          {"inline", "one.png", "image/png", "first"},
+          {"inline", "two.png", "image/png", "second"},
+          {"inline", "three.png", "image/png", "third"},
+          {"attachment", "a.txt", "text/plain", "alpha"},
+          {"attachment", "b.txt", "text/plain", "beta"}
+        ])
+
+      conn =
+        conn
+        |> put_req_header("content-type", "multipart/form-data; boundary=#{boundary}")
+        |> post("/v3/#{domain.name}/messages", body)
+
+      assert [accepted] = json_response(conn, 200)["accepted"]
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.get_by!(rfc_message_id: accepted["id"])
+        |> EmailProvider.Repo.preload(:attachments)
+
+      assert message.attachments |> Enum.sort_by(& &1.position) |> Enum.map(& &1.filename) ==
+               ["a.txt", "b.txt", "one.png", "two.png", "three.png"]
+
+      wire = EmailProvider.Delivery.Mime.render(message)
+
+      for cid <- ~w(one.png two.png three.png) do
+        assert wire =~ "Content-ID: <#{cid}>"
+      end
+
+      assert wire =~ ~s(filename="b.txt")
+    end
+
     test "a send too large to carry is refused, not quietly trimmed", %{
       conn: conn,
       domain: domain

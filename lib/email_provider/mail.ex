@@ -864,6 +864,67 @@ defmodule EmailProvider.Mail do
     |> Map.new()
   end
 
+  @doc """
+  How much of a domain's delivered mail was opened and clicked.
+
+  Counted the same way the operator dashboard counts it, and for the same
+  reasons:
+
+    * against **delivered** mail, not accepted mail, because a message that
+      bounced was never anybody's to open;
+    * **distinct messages**, so a recipient who opens the same mail four times
+      cannot push a rate over 100%;
+    * **test-mode mail excluded** on both sides of the fraction, since it never
+      left the building.
+
+  `nil` rather than `0.0` when nothing has been delivered: a domain that has
+  sent nothing has no open rate, which is not the same as an open rate of
+  nought, and showing 0% to somebody who has just set up a domain reads as a
+  fault in the service rather than an absence of mail.
+  """
+  @spec engagement(Domain.t()) :: %{
+          delivered: non_neg_integer(),
+          opened: non_neg_integer(),
+          clicked: non_neg_integer(),
+          open_rate: float() | nil,
+          click_rate: float() | nil
+        }
+  def engagement(%Domain{id: id}) do
+    delivered =
+      Repo.one(
+        from m in Message,
+          where:
+            m.domain_id == ^id and m.direction == "outbound" and m.test_mode == false and
+              not is_nil(m.delivered_at),
+          select: count(m.id)
+      )
+
+    counts =
+      Repo.one(
+        from e in Event,
+          join: m in Message,
+          on: m.id == e.message_id,
+          where:
+            e.domain_id == ^id and e.type in ["opened", "clicked"] and
+              m.direction == "outbound" and m.test_mode == false,
+          select: %{
+            opened: filter(count(e.message_id, :distinct), e.type == "opened"),
+            clicked: filter(count(e.message_id, :distinct), e.type == "clicked")
+          }
+      ) || %{opened: 0, clicked: 0}
+
+    %{
+      delivered: delivered,
+      opened: counts.opened,
+      clicked: counts.clicked,
+      open_rate: rate(counts.opened, delivered),
+      click_rate: rate(counts.clicked, delivered)
+    }
+  end
+
+  defp rate(_count, 0), do: nil
+  defp rate(count, delivered), do: Float.round(count * 100 / delivered, 1)
+
   @doc "Distinct tags in use on a domain, with how many messages carry each."
   def tags(%Domain{id: id}) do
     from(m in Message,
