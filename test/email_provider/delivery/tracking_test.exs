@@ -1,7 +1,7 @@
 defmodule EmailProvider.Delivery.TrackingTest do
   use EmailProvider.DataCase, async: true
 
-  alias EmailProvider.Delivery.{Mime, Tracking}
+  alias EmailProvider.Delivery.{Mime, RawMime, Tracking}
   alias EmailProvider.Mail.Message
 
   defp message(attrs) do
@@ -117,7 +117,7 @@ defmodule EmailProvider.Delivery.TrackingTest do
       assert Tracking.apply_to(html, msg) == html
     end
 
-    test "a raw MIME send, which goes out as the caller composed it" do
+    test "a raw MIME send that did not ask for it" do
       raw = """
       From: sender@example.test\r
       To: reader@elsewhere.test\r
@@ -127,12 +127,15 @@ defmodule EmailProvider.Delivery.TrackingTest do
       <body><a href="https://a.test/x">a</a></body>\r
       """
 
-      msg = message(%{mime_raw: raw, tracking_opens: true, tracking_clicks: true})
+      msg = message(%{mime_raw: raw, tracking_opens: false, tracking_clicks: false})
       rendered = Mime.render(msg)
 
       refute rendered =~ "/o/"
       refute rendered =~ "/c/"
+      # Byte for byte, not merely untracked: nothing takes the message apart
+      # when there is nothing to put into it.
       assert rendered =~ "https://a.test/x"
+      assert rendered =~ "Content-Type: text/html\r\n\r\n"
     end
   end
 
@@ -168,6 +171,64 @@ defmodule EmailProvider.Delivery.TrackingTest do
       assert Tracking.verify_open("") == :error
       assert Tracking.verify_open(nil) == :error
       assert Tracking.verify_click("nonsense") == :error
+    end
+  end
+
+  describe "a raw MIME send that asked for tracking" do
+    test "is instrumented, and a click resolves to the link it replaced" do
+      raw = """
+      From: Desk <desk@example.test>\r
+      To: reader@elsewhere.test\r
+      Subject: Edition\r
+      MIME-Version: 1.0\r
+      Content-Type: text/html; charset="utf-8"\r
+      Content-Transfer-Encoding: quoted-printable\r
+      \r
+      <body><a href=3D"https://sponsor.test/offer">Offer</a></body>\r
+      """
+
+      msg = message(%{mime_raw: raw, tracking_opens: true, tracking_clicks: true})
+      rendered = Mime.render(msg)
+
+      assert {:ok, html} = RawMime.html(rendered)
+      assert html =~ "/c/"
+      assert html =~ "/o/"
+      # The sponsor's URL is gone from the copy on the wire; the stored row
+      # still has it, which is where the redirect reads it from.
+      refute html =~ "sponsor.test"
+
+      # The round trip this all rests on: a click token carries a position and
+      # nothing else, and the redirect numbers the links of the same body to
+      # turn that position back into a URL. Reading a different body here than
+      # the rewrite read would send every click to the wrong place.
+      assert Tracking.destination(msg, 0) == {:ok, "https://sponsor.test/offer"}
+    end
+
+    test "the message still parses, so what DKIM signs is still a message" do
+      raw = """
+      From: Desk <desk@example.test>\r
+      To: reader@elsewhere.test\r
+      Subject: Edition\r
+      Content-Type: multipart/alternative; boundary="B"\r
+      \r
+      --B\r
+      Content-Type: text/plain\r
+      \r
+      Plain words.\r
+      --B\r
+      Content-Type: text/html; charset="utf-8"\r
+      \r
+      <body><a href="https://sponsor.test/offer">Offer</a></body>\r
+      --B--\r
+      """
+
+      msg = message(%{mime_raw: raw, tracking_opens: true, tracking_clicks: true})
+      rendered = Mime.render(msg)
+
+      assert rendered =~ "Plain words."
+      assert rendered =~ "--B--"
+      assert {:ok, _html} = RawMime.html(rendered)
+      assert Tracking.destination(msg, 0) == {:ok, "https://sponsor.test/offer"}
     end
   end
 
