@@ -110,6 +110,55 @@ defmodule EmailProvider.Delivery.DkimTest do
       assert :public_key.verify(signing_input, :sha256, signature, public_key)
     end
 
+    test "a tracked raw-MIME send is signed over the bytes that go out",
+         %{domain: domain} do
+      # The order of `Mime.render() |> Dkim.sign()` is the whole safety
+      # argument for instrumenting a raw send: the tracking rewrite happens
+      # inside render, so the signature is computed over the rewritten body
+      # rather than the body the caller handed us. Sign first and every
+      # tracked raw message would go out with a signature a verifier rejects,
+      # which is a worse outcome than not tracking at all.
+      given = """
+      From: a@#{domain.name}\r
+      To: b@elsewhere.test\r
+      Subject: Hi\r
+      Content-Type: text/html; charset="utf-8"\r
+      \r
+      <body><a href="https://a.test/x">a</a></body>\r
+      """
+
+      rendered =
+        Mime.render(%{
+          id: Ecto.UUID.generate(),
+          direction: "outbound",
+          sender: "a@#{domain.name}",
+          recipients: ["b@elsewhere.test"],
+          subject: "Hi",
+          body_text: nil,
+          body_html: nil,
+          mime_raw: given,
+          tracking_opens: true,
+          tracking_clicks: true
+        })
+
+      # The instrumented part is base64 on the wire, so the tracker URLs are
+      # not there to grep for - decode the part to see them.
+      assert {:ok, html} = EmailProvider.Delivery.RawMime.html(rendered)
+      assert html =~ "/c/"
+      assert html =~ "/o/"
+
+      signed = Dkim.sign(rendered, domain)
+
+      hash = fn message ->
+        {_headers, body} = Dkim.split(message)
+        :crypto.hash(:sha256, Dkim.canonicalize_body(body)) |> Base.encode64()
+      end
+
+      assert [_, found] = Regex.run(~r/bh=([A-Za-z0-9+\/=]+);/, signed)
+      assert found == hash.(rendered)
+      refute found == hash.(given)
+    end
+
     test "a tampered body invalidates the signature", %{domain: domain} do
       raw =
         Mime.render(%{
