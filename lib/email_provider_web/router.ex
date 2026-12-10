@@ -281,6 +281,7 @@ defmodule EmailProviderWeb.Router do
 
     get "/messages", ConsoleController, :messages
     get "/messages/:id", ConsoleController, :message
+    get "/messages/:id/attachments/:index", ConsoleController, :attachment
     post "/messages/:id/reply", ConsoleController, :reply
 
     get "/account", ConsoleController, :account

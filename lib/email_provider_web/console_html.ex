@@ -9,6 +9,10 @@ defmodule EmailProviderWeb.ConsoleHTML do
   """
   use EmailProviderWeb, :html
 
+  # Available to every template here: the message view asks it how to show an
+  # attachment, and the answers belong next to the parsing rather than in HEEx.
+  alias EmailProvider.Mail.Attachments
+
   embed_templates "console_html/*"
 
   @doc """

@@ -361,6 +361,118 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
     end
   end
 
+  describe "a message that carries its pictures with it" do
+    @png "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+
+    setup do
+      user = account()
+      domain = domain_fixture(user)
+
+      raw = """
+      From: Dispatch <dispatch@elsewhere.test>\r
+      To: me@#{domain.name}\r
+      Subject: Your order has shipped\r
+      MIME-Version: 1.0\r
+      Content-Type: multipart/related; boundary="REL"\r
+      \r
+      --REL\r
+      Content-Type: text/html; charset=utf-8\r
+      \r
+      <html><body><img src="cid:logo123"></body></html>\r
+      --REL\r
+      Content-Type: image/png; name="logo.png"\r
+      Content-Transfer-Encoding: base64\r
+      Content-ID: <logo123>\r
+      Content-Disposition: inline; filename="logo.png"\r
+      \r
+      #{@png}\r
+      --REL\r
+      Content-Type: application/pdf; name="invoice.pdf"\r
+      Content-Transfer-Encoding: base64\r
+      Content-Disposition: attachment; filename="invoice.pdf"\r
+      \r
+      JVBERi0xLjQK\r
+      --REL--\r
+      """
+
+      parsed = EmailProvider.Delivery.Inbound.parse(raw)
+
+      {:ok, message} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: parsed.from,
+          recipients: ["me@#{domain.name}"],
+          subject: parsed.subject,
+          text: parsed.text,
+          html: parsed.html,
+          headers: parsed.headers,
+          raw: parsed.raw
+        })
+
+      %{user: user, domain: domain, message: message, conn: build_conn() |> sign_in(user)}
+    end
+
+    test "shows the picture in the body instead of a broken image", %{
+      conn: conn,
+      message: message
+    } do
+      body = conn |> get("/messages/#{message.id}") |> html_response(200)
+
+      # The srcdoc is HTML-escaped into an attribute, so the data: URI appears
+      # with escaped quotes around it rather than as written.
+      assert body =~ "data:image/png;base64,"
+      refute body =~ "cid:logo123"
+    end
+
+    test "lists what the message carried, with a way to keep a copy", %{
+      conn: conn,
+      message: message
+    } do
+      body = conn |> get("/messages/#{message.id}") |> html_response(200)
+
+      assert body =~ "Attachments"
+      assert body =~ "invoice.pdf"
+      assert body =~ "logo.png"
+      assert body =~ "/messages/#{message.id}/attachments/0"
+      assert body =~ "/messages/#{message.id}/attachments/1"
+    end
+
+    test "serves an attachment as a file and never as a page", %{conn: conn, message: message} do
+      conn = get(conn, "/messages/#{message.id}/attachments/1")
+
+      assert conn.status == 200
+      assert get_resp_header(conn, "content-type") == ["application/octet-stream"]
+
+      assert get_resp_header(conn, "content-disposition") == [
+               ~s(attachment; filename="invoice.pdf")
+             ]
+
+      assert get_resp_header(conn, "x-content-type-options") == ["nosniff"]
+      assert conn.resp_body == Base.decode64!("JVBERi0xLjQK")
+    end
+
+    test "will not hand an attachment to another account", %{message: message} do
+      conn =
+        build_conn() |> sign_in(account()) |> get("/messages/#{message.id}/attachments/0")
+
+      assert redirected_to(conn) == "/messages/#{message.id}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "not there"
+    end
+
+    test "a position that is not one redirects rather than erroring", %{
+      user: user,
+      message: message
+    } do
+      for index <- ["9", "-1", "nope", "0.5", "1e3"] do
+        conn =
+          build_conn()
+          |> sign_in(user)
+          |> get("/messages/#{message.id}/attachments/#{index}")
+
+        assert redirected_to(conn) == "/messages/#{message.id}"
+      end
+    end
+  end
+
   describe "replying" do
     setup %{conn: conn} do
       user = account()
