@@ -640,10 +640,9 @@ defmodule EmailProviderWeb.AdminHTML do
           "message to several recipients counts once. Per-day figures average every " +
           "day since the domain was added, that day included. Open and click rates " +
           "are the share of delivered mail opened or clicked at least once, so a " +
-          "domain with nothing delivered shows no rate at all. Nothing records an " +
-          "open or a click yet — there is no tracking pixel and no link rewriting, " +
-          "whatever a domain's tracking flags say — so these stay at nought until " +
-          "something writes those events."));
+          "domain with nothing delivered shows no rate at all. Tracking is off " +
+          "unless a domain or a message asks for it, so a nought here is usually a " +
+          "customer who never switched it on rather than mail nobody opened."));
 
         dash.appendChild(footer(d));
         draw();
