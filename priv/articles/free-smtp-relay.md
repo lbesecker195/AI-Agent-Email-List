@@ -373,7 +373,7 @@ The response returns `api_key` **once**. Store it. Mint narrower keys later with
 | Rung | Cap / day | Graduates when |
 |---|---|---|
 | 1 | 10 | sending on 5 separate days |
-| 2 | 20 | 1,000 messages sent on this rung |
+| 2 | 20 | 100 messages sent on this rung |
 | 3 | 100 | 1,000 messages sent on this rung |
 | 4 | 1,000 | 10,000 messages sent on this rung |
 | 5 | **unlimited** | final rung — no daily send cap |

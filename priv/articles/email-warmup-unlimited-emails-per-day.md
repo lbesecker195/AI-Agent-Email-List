@@ -170,7 +170,7 @@ Contrast that with trial cliffs and permanent free ceilings. Unlimited after war
 
 **What “after warmup” means in one paragraph**
 
-You authenticated a domain, survived rung 1’s five sending days, sent 1,000 messages on rung 2, 1,000 on rung 3, and 10,000 on rung 4 — always inside each day’s cap, always with clean enough metrics that you did not pause yourself via screening or complaints. Then rung 5 removes the daily warmup ceiling. That sequence is the product promise behind **email warmup** on Agent Email List.
+You authenticated a domain, survived rung 1’s five sending days, sent 100 messages on rung 2, 1,000 on rung 3, and 10,000 on rung 4 — always inside each day’s cap, always with clean enough metrics that you did not pause yourself via screening or complaints. Then rung 5 removes the daily warmup ceiling. That sequence is the product promise behind **email warmup** on Agent Email List.
 
 **Graduate toward unlimited on free forever →** [https://ai.agentemaillist.com](https://ai.agentemaillist.com)
 
@@ -196,7 +196,7 @@ The ladder in force (verify live `/llms.txt`):
 | Rung | Cap a day | Graduates when |
 |---|---|---|
 | 1 | **10** | after sending on **5 separate days** |
-| 2 | **20** | after **1,000** more messages sent while on this rung |
+| 2 | **20** | after **100** more messages sent while on this rung |
 | 3 | **100** | after **1,000** more messages sent while on this rung |
 | 4 | **1,000** | after **10,000** more messages sent while on this rung |
 | 5 | **unlimited** | nothing; this is the last rung |
@@ -204,12 +204,12 @@ The ladder in force (verify live `/llms.txt`):
 Two rules catch people out:
 
 1. **“Days of sending” means days the domain actually sent on.** Idle weeks do not warm rung 1. You cannot wait out the first rung; you have to send through it.
-2. **Each rung’s graduation count is its own allowance, not a running total from account birth.** Leaving rung 2 takes 1,000 messages *while on rung 2*; leaving rung 3 takes another 1,000 *while on rung 3*; leaving rung 4 takes 10,000 *while on rung 4*. Absolute calendar time depends on how hard you send within each daily cap.
+2. **Each rung’s graduation count is its own allowance, not a running total from account birth.** Leaving rung 2 takes 100 messages *while on rung 2*; leaving rung 3 takes 1,000 *while on rung 3*; leaving rung 4 takes 10,000 *while on rung 4*. Absolute calendar time depends on how hard you send within each daily cap.
 
 Practical planning math (illustrative, not a promise — live counters win):
 
 - **Rung 1:** minimum five calendar days with at least one real send each day (cap 10/day). Many teams send ~5–10 critical-path messages/day for five days.
-- **Rung 2:** at 20/day, 1,000 messages implies on the order of ~50 full days if you max the cap every day — more if you undersend. Plan weeks, not hours.
+- **Rung 2:** at 20/day, 100 messages clears in ~5 full days if you max the cap every day — longer if you undersend. Plan days, not weeks.
 - **Rung 3:** at 100/day, 1,000 messages can clear in ~10 full days of max sending.
 - **Rung 4:** at 1,000/day, 10,000 messages is ~10 full days of max sending — often longer in real apps that do not flatline the cap.
 - **Rung 5:** **unlimited**/day after warmup.
@@ -219,17 +219,17 @@ Practical planning math (illustrative, not a promise — live counters win):
 Assume you always send exactly the daily cap with zero rejects:
 
 - Days 1–5: rung 1 at 10/day → graduate after day 5’s send.
-- Next ~50 days: rung 2 at 20/day → 1,000 on-rung messages.
+- Next ~5 days: rung 2 at 20/day → 100 on-rung messages.
 - Next ~10 days: rung 3 at 100/day → 1,000 on-rung.
 - Next ~10 days: rung 4 at 1,000/day → 10,000 on-rung.
 - Then: rung 5 unlimited.
 
-That optimistic path is on the order of **two to three months** of disciplined flatlining — not “unlimited tomorrow,” and not “stuck at 10 forever.” Real apps undersend some days and stretch the calendar; that is expected. What matters is that the destination is published: **unlimited emails/day after warmup**.
+That optimistic path is on the order of **a month** of disciplined flatlining — not “unlimited tomorrow,” and not “stuck at 10 forever.” Real apps undersend some days and stretch the calendar; that is expected. What matters is that the destination is published: **unlimited emails/day after warmup**.
 
 **Worked example (sparse B2B SaaS)**
 
 - Rung 1: five days of real verifications (easy).
-- Rung 2: only ~8 messages/day average → 1,000 messages takes ~125 calendar days.
+- Rung 2: only ~8 messages/day average → 100 messages takes ~13 calendar days.
 - Rung 3–4: accelerate as the product grows.
 
 Sparse climbing is still climbing. Do not cheat with cold lists to “finish faster.”
@@ -358,7 +358,7 @@ Before any rung-specific advice, lock these global rules:
 
 ### Climbing 20 and 100: expand templates carefully
 
-**Rung 2 (20/day)** after five sending days. Graduation: **1,000 messages while on this rung**.
+**Rung 2 (20/day)** after five sending days. Graduation: **100 messages while on this rung**.
 
 At 20/day you can:
 
@@ -374,9 +374,9 @@ Still avoid:
 - Affiliate spam and third-party list inserts.
 - “Digest of everything you missed” to the entire user table.
 
-**Rung 2 calendar math (illustrative):** maxing 20/day means 1,000 on-rung messages take about **50 days**. Undersending stretches further. Finance should not model “unlimited next month” unless your traffic truly flatlines the cap with clean, wanted mail. Many B2B apps take longer — that is normal.
+**Rung 2 calendar math (illustrative):** maxing 20/day means 100 on-rung messages take about **5 days**. Undersending stretches further — a product sending eight a day spends closer to two weeks here. Rung 2 is a short rung on purpose: the long climbs are rungs 3 and 4, where the volume gates are ten and a hundred times larger. Finance should still not model “unlimited next month” unless your traffic truly flatlines every cap with clean, wanted mail.
 
-**Rung 3 (100/day)** after those 1,000 on-rung messages. Graduation: another **1,000 while on rung 3**.
+**Rung 3 (100/day)** after those 100 on-rung messages. Graduation: **1,000 while on rung 3**.
 
 At 100/day most early-stage SaaS auth + receipt traffic fits comfortably. This is where teams get cocky. Do not. One hundred junk-facing messages with a bad list still hurts more than ten clean ones.
 
@@ -404,11 +404,11 @@ At 100/day most early-stage SaaS auth + receipt traffic fits comfortably. This i
 
 **smtp warmup note:** whether you speak SMTP or the Mailgun-shaped HTTP API, the daily message counter is what matters. Protocol choice does not bypass the ladder. Nodemailer and curl are equal citizens under `/limits`.
 
-**Week-style vignette (rung 2→3)**
+**Calendar vignette (rung 2→3)**
 
-- Weeks 1–2 on rung 2: auth + receipts only; watch bounce %.
-- Weeks 3–5: add “export ready”; seed-test Gmail/Microsoft.
-- Weeks 6–8: approach 1,000 on-rung; confirm no complaint clusters.
+- Days 1–5 on rung 2: auth + receipts only; watch bounce %; 100 on-rung messages arrive quickly.
+- Weeks 1–3 on rung 3: add “export ready”; seed-test Gmail/Microsoft.
+- Weeks 4–6: approach 1,000 on-rung; confirm no complaint clusters.
 - Enter rung 3; repeat discipline at higher ceiling; do not suddenly enable five promo templates because the number has two zeroes.
 
 ### 1,000 rung: load-test without blasting
@@ -783,7 +783,7 @@ Use this as a one-page ops card while the long essay stays the canonical referen
 - **Start:** 10/day on a verified domain; test mode before real sends.
 - **Ladder:** 10 → 20 → 100 → 1,000 → unlimited (verify live `/llms.txt`).
 - **Rung 1 gate:** 5 separate sending days (idle does not count).
-- **Rung 2/3 gates:** 1,000 on-rung messages each.
+- **Rung 2 gate:** 100 on-rung messages. **Rung 3 gate:** 1,000 on-rung messages.
 - **Rung 4 gate:** 10,000 on-rung messages; slice load tests; no cold lists.
 - **Over cap:** 429 + `retry_after_seconds`; UTC midnight reset.
 - **DNS:** SPF+DKIM required; `smtp_password` once; no invented SMTP host/port in code review.
@@ -809,7 +809,7 @@ Clear routing prevents your on-call engineer from “fixing warmup” by opening
 
 ### How long to unlimited on AEL?
 
-It depends on how consistently you send inside each cap. Rung 1 needs **5 separate sending days** at up to 10/day. Rung 2 needs **1,000** messages while on 20/day. Rung 3 needs **1,000** while on 100/day. Rung 4 needs **10,000** while on 1,000/day. Then rung 5 is **unlimited**/day. Teams that flatline caps climb faster than teams that send sparsely; idle days do not advance rung 1. An optimistic flatline is often on the order of a couple of months; sparse B2B traffic can take longer. Always trust `GET /v3/:domain/limits` over spreadsheet guesses, and re-read [`/llms.txt`](https://ai.agentemaillist.com/llms.txt) if the live ladder changes.
+It depends on how consistently you send inside each cap. Rung 1 needs **5 separate sending days** at up to 10/day. Rung 2 needs **100** messages while on 20/day. Rung 3 needs **1,000** while on 100/day. Rung 4 needs **10,000** while on 1,000/day. Then rung 5 is **unlimited**/day. Teams that flatline caps climb faster than teams that send sparsely; idle days do not advance rung 1. An optimistic flatline is often on the order of a month; sparse B2B traffic can take longer. Always trust `GET /v3/:domain/limits` over spreadsheet guesses, and re-read [`/llms.txt`](https://ai.agentemaillist.com/llms.txt) if the live ladder changes.
 
 ### What if I exceed today’s limit?
 

@@ -13,7 +13,7 @@ defmodule EmailProvider.Warmup do
   condition that graduates it:
 
       %{daily_limit: 10,        until: {:sending_days, 5}}
-      %{daily_limit: 20,        until: {:stage_volume, 1_000}}
+      %{daily_limit: 20,        until: {:stage_volume, 100}}
       %{daily_limit: 100,       until: {:stage_volume, 1_000}}
       %{daily_limit: 1_000,     until: {:stage_volume, 10_000}}
       %{daily_limit: :unlimited, until: :never}
@@ -28,9 +28,9 @@ defmodule EmailProvider.Warmup do
 
     * `{:stage_volume, n}` — messages sent *while on that rung*, not lifetime.
       Each rung's number is its own allowance: a domain leaves the 20/day rung
-      after 1,000 messages at 20/day, then leaves the 100/day rung after a
+      after 100 messages at 20/day, then leaves the 100/day rung after a
       further 1,000. The absolute lifetime totals that fall out of the default
-      ladder are roughly 1,050, then 2,050, then 12,050, depending on how much
+      ladder are roughly 150, then 1,150, then 11,150, depending on how much
       the domain sent during its first five days.
 
   `{:lifetime_sent, n}` is also accepted for a rung that should graduate at an
@@ -56,7 +56,7 @@ defmodule EmailProvider.Warmup do
 
   @default_stages [
     %{daily_limit: 10, until: {:sending_days, 5}},
-    %{daily_limit: 20, until: {:stage_volume, 1_000}},
+    %{daily_limit: 20, until: {:stage_volume, 100}},
     %{daily_limit: 100, until: {:stage_volume, 1_000}},
     %{daily_limit: 1_000, until: {:stage_volume, 10_000}},
     %{daily_limit: :unlimited, until: :never}
