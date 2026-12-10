@@ -24,7 +24,7 @@ defmodule EmailProviderWeb.TrackingController do
     * `url`, on a click — the destination, taken from the stored message.
     * `automated` — whether this hit was a machine's rather than a person's,
       decided by `EmailProvider.Delivery.Automated` from the user agent above
-      and how long after delivery the hit arrived. The single most useful
+      and, for an open only, how long after delivery the hit arrived. The single most useful
       field on the event for anybody computing a rate, because most business
       mail is fetched by a security gateway before its recipient ever sees
       it.
@@ -67,7 +67,7 @@ defmodule EmailProviderWeb.TrackingController do
   def open(conn, params) do
     with {:ok, id} <- Tracking.verify_open(params["token"]),
          {:ok, message} <- Mail.tracked_message(id) do
-      Mail.record_open(message, payload(conn, message))
+      Mail.record_open(message, payload(conn, message, :open))
     end
 
     conn
@@ -80,7 +80,7 @@ defmodule EmailProviderWeb.TrackingController do
     with {:ok, id, index} <- Tracking.verify_click(params["token"]),
          {:ok, message} <- Mail.tracked_message(id),
          {:ok, url} <- Tracking.destination(message, index) do
-      Mail.record_click(message, url, payload(conn, message))
+      Mail.record_click(message, url, payload(conn, message, :click))
 
       conn
       |> no_store()
@@ -90,14 +90,14 @@ defmodule EmailProviderWeb.TrackingController do
     end
   end
 
-  defp payload(conn, message) do
+  defp payload(conn, message, kind) do
     user_agent = conn |> get_req_header("user-agent") |> List.first()
 
     %{
       "user-agent" => user_agent,
       "client-hash" => conn |> SignupLimit.client_ip() |> Tracking.client_hash()
     }
-    |> Map.merge(Automated.payload(user_agent, latency(message)))
+    |> Map.merge(Automated.payload(user_agent, latency(message), kind))
   end
 
   # Seconds between the message being delivered and this hit. nil when we have

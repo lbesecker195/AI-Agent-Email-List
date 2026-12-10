@@ -107,16 +107,18 @@ defmodule EmailProvider.Delivery.AutomatedTest do
       assert Automated.classify(real_edge, 3600) == :reader
     end
 
-    test "a current browser that arrived too fast to be a person" do
+    test "a pixel fetched too fast to have been looked at" do
       # The fleet this was written for: a plausible user agent, a different
       # address each time, and a hit six seconds after delivery.
-      assert Automated.classify(@chrome, 6) == {:automated, :instant}
-      assert Automated.classify(@chrome, 0) == {:automated, :instant}
-      assert Automated.classify(@chrome, Automated.fast_seconds()) == {:automated, :instant}
+      assert Automated.classify(@chrome, 6, :open) == {:automated, :instant}
+      assert Automated.classify(@chrome, 0, :open) == {:automated, :instant}
+
+      assert Automated.classify(@chrome, Automated.fast_seconds(), :open) ==
+               {:automated, :instant}
     end
 
     test "one second past the window is a reader" do
-      assert Automated.classify(@chrome, Automated.fast_seconds() + 1) == :reader
+      assert Automated.classify(@chrome, Automated.fast_seconds() + 1, :open) == :reader
     end
 
     test "a negative latency is not treated as instant" do
@@ -126,7 +128,40 @@ defmodule EmailProvider.Delivery.AutomatedTest do
     end
   end
 
-  describe "payload/2" do
+  describe "a quick click is a person, not a machine" do
+    test "timing never condemns a click" do
+      # The correction this module most needed. Measured against 274 clicks:
+      # the quick ones came from 86 recipients at 1.7 each, on 14 different
+      # Chrome builds, from the same egress addresses as the gateway that had
+      # prefetched the images - which is where the recipient sits. Calling
+      # them machines discarded most of the real clicks on the campaign.
+      for latency <- [0, 1, 6, 31, 93, 120] do
+        assert Automated.classify(@chrome, latency, :click) == :reader,
+               "called a click #{latency}s after delivery a machine"
+      end
+    end
+
+    test "but a click still answers to its user agent" do
+      # What catches the sandbox that works through every link an hour later,
+      # since timing cannot.
+      assert Automated.classify("curl/8.4.0", 3600, :click) ==
+               {:automated, :not_a_mail_client}
+
+      assert Automated.classify("Mozilla/5.0 (compatible; ProofpointScanner)", 3600, :click) ==
+               {:automated, :declared_bot}
+    end
+
+    test "the same instant hit is read differently for an open and a click" do
+      assert Automated.classify(@chrome, 3, :open) == {:automated, :instant}
+      assert Automated.classify(@chrome, 3, :click) == :reader
+    end
+
+    test "an open is what you get if you do not say" do
+      assert Automated.classify(@chrome, 3) == {:automated, :instant}
+    end
+  end
+
+  describe "payload/3" do
     test "what a reader's hit carries" do
       assert Automated.payload(@chrome, 300) == %{"automated" => false}
     end
@@ -135,6 +170,15 @@ defmodule EmailProvider.Delivery.AutomatedTest do
       assert Automated.payload("curl/8.4.0", 300) == %{
                "automated" => true,
                "automated-reason" => "not_a_mail_client"
+             }
+    end
+
+    test "the kind of hit reaches the verdict" do
+      assert Automated.payload(@chrome, 3, :click) == %{"automated" => false}
+
+      assert Automated.payload(@chrome, 3, :open) == %{
+               "automated" => true,
+               "automated-reason" => "instant"
              }
     end
   end
