@@ -24,8 +24,8 @@ defmodule EmailProvider.Domains.Domain do
     field :mx_verified_at, :utc_datetime_usec
     field :last_checked_at, :utc_datetime_usec
 
-    field :tracking_opens, :boolean, default: false
-    field :tracking_clicks, :boolean, default: false
+    field :tracking_opens, :boolean, default: true
+    field :tracking_clicks, :boolean, default: true
 
     field :smtp_login, :string
     field :smtp_password_hash, :string, redact: true

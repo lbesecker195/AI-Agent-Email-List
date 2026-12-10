@@ -69,8 +69,11 @@ defmodule EmailProvider.Domains do
       dkim_public_der_b64: public_b64,
       smtp_login: if(is_binary(name), do: "postmaster@" <> String.downcase(name)),
       smtp_password_hash: Bcrypt.hash_pwd_salt(smtp_password),
-      tracking_opens: truthy(attrs, "tracking_opens", false),
-      tracking_clicks: truthy(attrs, "tracking_clicks", false),
+      # On unless the caller says otherwise: a domain whose opens are not
+      # counted gives its owner no way to tell delivered from read, and the
+      # console offers a switch for anyone who would rather not.
+      tracking_opens: truthy(attrs, "tracking_opens", true),
+      tracking_clicks: truthy(attrs, "tracking_clicks", true),
       warmup_enabled: truthy(attrs, "warmup_enabled", true)
     }
 

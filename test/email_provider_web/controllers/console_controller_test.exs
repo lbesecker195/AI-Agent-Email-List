@@ -361,6 +361,98 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
     end
   end
 
+  describe "the opens and clicks readout" do
+    setup do
+      user = account()
+      %{user: user, domain: domain_fixture(user), conn: build_conn() |> sign_in(user)}
+    end
+
+    test "a domain that has delivered nothing shows a dash, not nought", %{
+      conn: conn,
+      domain: domain
+    } do
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "Opens and clicks"
+      # 0.0% would read as "nobody opened your mail" rather than "no mail yet".
+      assert body =~ "—"
+      refute body =~ "0.0%"
+    end
+
+    test "rates are counted against delivered mail, once per message", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      delivered =
+        for _ <- 1..4 do
+          {:ok, [message]} =
+            EmailProvider.Mail.send_message(user, domain, %{
+              "from" => "me@#{domain.name}",
+              "to" => "someone@elsewhere.test",
+              "html" => "<p>hi</p>"
+            })
+
+          message
+          |> EmailProvider.Mail.Message.changeset(%{
+            status: "sent",
+            delivered_at: DateTime.utc_now()
+          })
+          |> EmailProvider.Repo.update!()
+        end
+
+      [first, second | _] = delivered
+
+      # Two opens on one message still count as one message opened.
+      EmailProvider.Mail.record_event(first, "opened", %{})
+      EmailProvider.Mail.record_event(first, "opened", %{})
+      EmailProvider.Mail.record_event(second, "clicked", %{})
+
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "25.0%"
+      assert EmailProvider.Mail.engagement(domain).open_rate == 25.0
+      assert EmailProvider.Mail.engagement(domain).click_rate == 25.0
+    end
+
+    test "a new domain tracks opens and clicks without being asked", %{domain: domain} do
+      assert domain.tracking_opens
+      assert domain.tracking_clicks
+    end
+
+    test "the owner can turn tracking off again", %{conn: conn, domain: domain} do
+      conn = post(conn, "/domains/#{domain.name}/tracking", %{})
+
+      assert redirected_to(conn) == "/domains/#{domain.name}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Tracking is off"
+
+      reloaded = EmailProvider.Domains.get_domain_by_name(domain.name)
+      refute reloaded.tracking_opens
+      refute reloaded.tracking_clicks
+    end
+
+    test "and turn only opens back on", %{conn: conn, domain: domain} do
+      conn = post(conn, "/domains/#{domain.name}/tracking", %{"tracking_opens" => "yes"})
+
+      reloaded = EmailProvider.Domains.get_domain_by_name(domain.name)
+      assert reloaded.tracking_opens
+      refute reloaded.tracking_clicks
+      assert Phoenix.Flash.get(conn.assigns.flash, :info) =~ "Opens are tracked"
+    end
+
+    test "another account cannot touch this domain's tracking", %{domain: domain} do
+      stranger = account(%{email: "stranger-tracking@example.test"})
+
+      conn =
+        build_conn()
+        |> sign_in(stranger)
+        |> post("/domains/#{domain.name}/tracking", %{"tracking_opens" => "yes"})
+
+      assert redirected_to(conn) == "/domains"
+      assert EmailProvider.Domains.get_domain_by_name(domain.name).tracking_opens
+    end
+  end
+
   describe "attaching a file in the console" do
     setup do
       user = account()

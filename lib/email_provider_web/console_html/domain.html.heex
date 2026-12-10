@@ -55,6 +55,63 @@
     <p><a class="button" href={"/send?domain=#{@domain.name}"}>Send a message</a></p>
   </div>
 
+  <h2>Opens and clicks</h2>
+  <%!--
+    Delivered is the denominator, not accepted: a message that bounced was
+    never anybody's to open. A dash rather than 0% when nothing has been
+    delivered, because a domain that has sent nothing has no rate, and 0%
+    reads as a fault.
+  --%>
+  <div class="card">
+    <div style="display: flex; gap: 2.5rem; flex-wrap: wrap">
+      <div>
+        <p class="hint" style="margin: 0 0 0.15rem">Delivered</p>
+        <p style="margin: 0; font-size: 1.5rem; font-weight: 600">{@engagement.delivered}</p>
+      </div>
+      <div>
+        <p class="hint" style="margin: 0 0 0.15rem">Opened</p>
+        <p style="margin: 0; font-size: 1.5rem; font-weight: 600">
+          {rate(@engagement.open_rate)}
+        </p>
+        <p class="hint" style="margin: 0">{@engagement.opened} of them</p>
+      </div>
+      <div>
+        <p class="hint" style="margin: 0 0 0.15rem">Clicked</p>
+        <p style="margin: 0; font-size: 1.5rem; font-weight: 600">
+          {rate(@engagement.click_rate)}
+        </p>
+        <p class="hint" style="margin: 0">{@engagement.clicked} of them</p>
+      </div>
+    </div>
+
+    <p class="hint" style="margin: 1rem 0 0">
+      Counted against delivered mail, once per message however often it is
+      reopened, and test-mode sends are left out of both sides. An open needs
+      the recipient's mail client to load images, so treat these as a floor
+      rather than a count.
+    </p>
+  </div>
+
+  <form action={"/domains/#{@domain.name}/tracking"} method="post">
+    <label class="choice" style="margin-bottom:0.5rem">
+      <input type="checkbox" name="tracking_opens" value="yes" checked={@domain.tracking_opens} />
+      <span>Count opens — adds a 1&times;1 image to the HTML of mail you send</span>
+    </label>
+
+    <label class="choice" style="margin-bottom:1rem">
+      <input type="checkbox" name="tracking_clicks" value="yes" checked={@domain.tracking_clicks} />
+      <span>Count clicks — sends links through this service before the destination</span>
+    </label>
+
+    <button type="submit" class="secondary">Save tracking</button>
+
+    <p class="hint" style="margin: 0.75rem 0 0">
+      Both are on for a new domain. Turning them off is immediate and changes
+      only mail sent afterwards. Unsubscribe links are never rewritten, and a
+      link carrying <code>data-no-track</code> is left alone.
+    </p>
+  </form>
+
   <h2>SMTP</h2>
   <p class="hint">
     Your own mail software can submit through this service on port 587, signing in
