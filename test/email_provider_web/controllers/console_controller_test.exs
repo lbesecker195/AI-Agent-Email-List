@@ -361,6 +361,69 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
     end
   end
 
+  describe "attaching a file in the console" do
+    setup do
+      user = account()
+      %{user: user, domain: domain_fixture(user), conn: build_conn() |> sign_in(user)}
+    end
+
+    test "a file chosen on the send form goes out with the message", %{
+      conn: conn,
+      domain: domain
+    } do
+      conn =
+        post(conn, "/send", %{
+          "domain" => domain.name,
+          "from" => "me@#{domain.name}",
+          "to" => "customer@elsewhere.test",
+          "subject" => "Invoice",
+          "text" => "Attached.",
+          "test_mode" => "yes",
+          "attachment" => [
+            %Plug.Upload{
+              path: write_temp("console.pdf", "%PDF console"),
+              filename: "console.pdf",
+              content_type: "application/pdf"
+            }
+          ]
+        })
+
+      assert redirected_to(conn) == "/messages"
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.one!()
+        |> EmailProvider.Repo.preload(:attachments)
+
+      assert [stored] = message.attachments
+      assert stored.filename == "console.pdf"
+      assert EmailProvider.Delivery.Mime.render(message) =~ Base.encode64("%PDF console")
+    end
+
+    test "an empty file field attaches nothing at all", %{conn: conn, domain: domain} do
+      conn =
+        post(conn, "/send", %{
+          "domain" => domain.name,
+          "from" => "me@#{domain.name}",
+          "to" => "customer@elsewhere.test",
+          "subject" => "Nothing attached",
+          "text" => "Just words.",
+          "test_mode" => "yes",
+          # What a browser posts when the picker was never opened.
+          "attachment" => [%Plug.Upload{path: "/dev/null", filename: "", content_type: nil}]
+        })
+
+      assert redirected_to(conn) == "/messages"
+
+      message =
+        EmailProvider.Mail.Message
+        |> EmailProvider.Repo.one!()
+        |> EmailProvider.Repo.preload(:attachments)
+
+      assert message.attachments == []
+    end
+  end
+
   describe "a message this account sent with a file on it" do
     setup do
       user = account()
@@ -531,8 +594,32 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
 
       body = build_conn() |> sign_in(user) |> get("/messages/#{plain.id}") |> html_response(200)
 
-      assert body =~ "carried no files of its own"
+      # Plain text has nowhere to put a picture, which is its own answer.
+      assert body =~ "plain text only"
       assert body =~ "/messages/#{plain.id}/original"
+    end
+
+    test "an HTML message with nothing attached says where its pictures live", %{user: user} do
+      domain = domain_fixture(user)
+
+      raw =
+        "From: someone@elsewhere.test\r\nSubject: Hosted elsewhere\r\n" <>
+          "Content-Type: text/html; charset=utf-8\r\n\r\n" <>
+          "<p>See <img src=\"https://cdn.elsewhere.test/banner.png\"></p>\r\n"
+
+      {:ok, hosted} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "someone@elsewhere.test",
+          recipients: ["me@#{domain.name}"],
+          subject: "Hosted elsewhere",
+          html: "<p>See <img src=\"https://cdn.elsewhere.test/banner.png\"></p>",
+          raw: raw
+        })
+
+      body = build_conn() |> sign_in(user) |> get("/messages/#{hosted.id}") |> html_response(200)
+
+      assert body =~ "carried no files of its own"
+      refute body =~ "plain text only"
     end
 
     test "says so when the message never reached us whole", %{user: user} do

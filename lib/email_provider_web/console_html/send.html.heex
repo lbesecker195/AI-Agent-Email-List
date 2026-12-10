@@ -8,7 +8,7 @@
     </p>
   </div>
 
-  <form :if={@sendable != []} action="/send" method="post">
+  <form :if={@sendable != []} action="/send" method="post" enctype="multipart/form-data">
     <input type="hidden" name="_csrf_token" value={get_csrf_token()} />
 
     <label for="domain">From domain</label>
@@ -46,6 +46,13 @@
 
     <label for="text">Message</label>
     <textarea id="text" name="text" required>{@params["text"]}</textarea>
+
+    <label for="attachment">Attachments</label>
+    <input id="attachment" name="attachment[]" type="file" multiple />
+    <p class="hint" style="margin: -0.75rem 0 1.25rem">
+      Up to 25 MB in all, measured as mail carries them rather than as they sit
+      on disk, since base64 adds a third.
+    </p>
 
     <label style="display:flex;align-items:center;gap:0.5rem;margin-bottom:1.25rem">
       <input type="checkbox" name="test_mode" value="yes" checked style="width:auto;margin:0" />

@@ -40,15 +40,29 @@ defmodule EmailProviderWeb.MessageController do
     # stored row so the message goes out exactly as it was handed to us,
     # attachments and inline images included. The parsed fields below only
     # fill in what the caller did not state outright.
+    #
+    # "from" is the exception, and it is not optional. These bytes go on the
+    # wire as given, so the From the recipient sees is the document's, not the
+    # form field's. Letting the field stand in for it would mean checking one
+    # address and sending another: post a document reading
+    # `From: alerts@irs.gov`, pass a form field on a domain you do own, and
+    # this service would sign and send it. The document governs, and is
+    # checked against the account's domains like any other send.
     merged =
       params
-      |> Map.put_new("from", parsed.from)
+      |> Map.put("from", parsed.from)
       |> Map.put_new("to", params["to"] || parsed.to)
       |> Map.put_new("subject", parsed.subject)
       |> Map.put_new("text", parsed.text)
       |> Map.put_new("html", parsed.html)
 
-    create(conn, merged)
+    if is_nil(parsed.from) do
+      conn
+      |> put_status(:bad_request)
+      |> json(%{message: "the MIME document needs a From header"})
+    else
+      create(conn, merged)
+    end
   end
 
   def create_mime(conn, _params) do

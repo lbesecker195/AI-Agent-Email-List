@@ -130,8 +130,26 @@ defmodule EmailProviderWeb.ConsoleController do
       "text" => params["text"]
     }
 
+    base = attachments(base, params["attachment"])
+
     if params["test_mode"] == "yes", do: Map.put(base, "o:testmode", "yes"), else: base
   end
+
+  # A file input with nothing chosen still posts, as an empty upload. Passing
+  # that on would attach a nameless nothing to the message.
+  defp attachments(base, uploads) when is_list(uploads) do
+    case Enum.filter(uploads, &chosen?/1) do
+      [] -> base
+      files -> Map.put(base, "attachment", files)
+    end
+  end
+
+  defp attachments(base, upload) do
+    if chosen?(upload), do: Map.put(base, "attachment", [upload]), else: base
+  end
+
+  defp chosen?(%Plug.Upload{filename: name}) when is_binary(name) and name != "", do: true
+  defp chosen?(_upload), do: false
 
   defp sent_message(%{"test_mode" => "yes"}, _messages),
     do: "Accepted in test mode. Nothing was sent, and no daily allowance was used."

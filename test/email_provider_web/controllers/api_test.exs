@@ -220,10 +220,67 @@ defmodule EmailProviderWeb.ApiTest do
       message =
         EmailProvider.Mail.Message
         |> EmailProvider.Repo.get_by!(rfc_message_id: accepted["id"])
+        |> EmailProvider.Repo.preload(:attachments)
 
       assert is_nil(message.mime_raw)
       # Built by the renderer, so the body is base64 as it always was.
       assert EmailProvider.Delivery.Mime.render(message) =~ Base.encode64("<p>hi</p>")
+    end
+  end
+
+  describe "a pre-built document cannot lie about who sent it" do
+    test "a From the account does not own is refused, whatever the form field says", %{
+      conn: conn,
+      domain: domain
+    } do
+      raw = """
+      From: Treasury <alerts@irs.gov>\r
+      To: victim@elsewhere.test\r
+      Subject: Your refund\r
+      Content-Type: text/plain; charset=utf-8\r
+      \r
+      Click here.\r
+      """
+
+      conn =
+        post(conn, "/v3/#{domain.name}/messages.mime", %{
+          # A legitimate address on a domain this account owns, next to a
+          # document that says something else entirely. The bytes go out as
+          # given, so the document is what has to be checked.
+          "from" => "billing@#{domain.name}",
+          "to" => "victim@elsewhere.test",
+          "message" => raw
+        })
+
+      assert json_response(conn, 403)["message"] =~ "must be an address at"
+      assert EmailProvider.Repo.aggregate(EmailProvider.Mail.Message, :count) == 0
+    end
+
+    test "a document with no From at all is refused", %{conn: conn, domain: domain} do
+      raw = "To: someone@elsewhere.test\r\nSubject: Anonymous\r\n\r\nNo sender.\r\n"
+
+      conn = post(conn, "/v3/#{domain.name}/messages.mime", %{"message" => raw})
+
+      assert json_response(conn, 400)["message"] =~ "From header"
+    end
+
+    test "the document's own From is used when it belongs to the account", %{
+      conn: conn,
+      domain: domain
+    } do
+      raw = """
+      From: Billing <billing@#{domain.name}>\r
+      To: customer@elsewhere.test\r
+      Subject: Invoice\r
+      Content-Type: text/plain; charset=utf-8\r
+      \r
+      Your invoice.\r
+      """
+
+      conn = post(conn, "/v3/#{domain.name}/messages.mime", %{"message" => raw})
+
+      assert [accepted] = json_response(conn, 200)["accepted"]
+      assert accepted["from"] =~ "billing@#{domain.name}"
     end
   end
 
