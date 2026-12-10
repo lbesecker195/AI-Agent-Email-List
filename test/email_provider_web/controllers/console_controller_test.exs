@@ -404,15 +404,96 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       [first, second | _] = delivered
 
       # Two opens on one message still count as one message opened.
-      EmailProvider.Mail.record_event(first, "opened", %{})
-      EmailProvider.Mail.record_event(first, "opened", %{})
-      EmailProvider.Mail.record_event(second, "clicked", %{})
+      EmailProvider.Mail.record_event(first, "opened", %{"automated" => false})
+      EmailProvider.Mail.record_event(first, "opened", %{"automated" => false})
+      EmailProvider.Mail.record_event(second, "clicked", %{"automated" => false})
 
       body = conn |> get("/domains/#{domain.name}") |> html_response(200)
 
       assert body =~ "25.0%"
-      assert EmailProvider.Mail.engagement(domain).open_rate == 25.0
-      assert EmailProvider.Mail.engagement(domain).click_rate == 25.0
+
+      engagement = EmailProvider.Mail.engagement(domain)
+      assert engagement.open_rate == 25.0
+      assert engagement.click_rate == 25.0
+      assert engagement.read_open_rate == 25.0
+      assert engagement.read_click_rate == 25.0
+    end
+
+    test "a machine's hits are counted apart from a reader's", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      delivered =
+        for _ <- 1..4 do
+          {:ok, [message]} =
+            EmailProvider.Mail.send_message(user, domain, %{
+              "from" => "me@#{domain.name}",
+              "to" => "someone@elsewhere.test",
+              "html" => "<p>hi</p>"
+            })
+
+          message
+          |> EmailProvider.Mail.Message.changeset(%{
+            status: "sent",
+            delivered_at: DateTime.utc_now()
+          })
+          |> EmailProvider.Repo.update!()
+        end
+
+      [gateway, reader, both | _] = delivered
+
+      EmailProvider.Mail.record_event(gateway, "opened", %{"automated" => true})
+      EmailProvider.Mail.record_event(reader, "opened", %{"automated" => false})
+
+      # One message fetched by the gateway and then opened by the person it
+      # was sent to. Both are recorded; only one of them is a reader.
+      EmailProvider.Mail.record_event(both, "opened", %{"automated" => true})
+      EmailProvider.Mail.record_event(both, "opened", %{"automated" => false})
+
+      engagement = EmailProvider.Mail.engagement(domain)
+
+      assert engagement.opened == 3
+      assert engagement.read_opened == 2
+      assert engagement.open_rate == 75.0
+      assert engagement.read_open_rate == 50.0
+
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      # The reader rate leads, with the machine-inclusive count beside it so
+      # the gap is visible rather than hidden.
+      assert body =~ "50.0%"
+      assert body =~ "2 of them · 3 counting machines"
+    end
+
+    test "an unclassified hit counts in the headline total but not as a reader", %{
+      user: user,
+      domain: domain
+    } do
+      {:ok, [message]} =
+        EmailProvider.Mail.send_message(user, domain, %{
+          "from" => "me@#{domain.name}",
+          "to" => "someone@elsewhere.test",
+          "html" => "<p>hi</p>"
+        })
+
+      message =
+        message
+        |> EmailProvider.Mail.Message.changeset(%{
+          status: "sent",
+          delivered_at: DateTime.utc_now()
+        })
+        |> EmailProvider.Repo.update!()
+
+      # A hit from before classification existed. There is nothing on it to
+      # say which it was, so it is not claimed as a reader.
+      EmailProvider.Mail.record_event(message, "opened", %{})
+
+      engagement = EmailProvider.Mail.engagement(domain)
+
+      assert engagement.opened == 1
+      assert engagement.read_opened == 0
+      assert engagement.read_open_rate == 0.0
     end
 
     test "a new domain tracks opens and clicks without being asked", %{domain: domain} do

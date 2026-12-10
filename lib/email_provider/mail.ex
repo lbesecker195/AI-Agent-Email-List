@@ -44,7 +44,7 @@ defmodule EmailProvider.Mail do
   }
 
   alias EmailProvider.Accounts.User
-  alias EmailProvider.Delivery.{Dkim, Mime, Sender}
+  alias EmailProvider.Delivery.{Automated, Dkim, Mime, Sender}
   alias EmailProvider.Domains.Domain
   alias EmailProvider.Mail.{Attachment, Event, Message, Params}
 
@@ -627,7 +627,7 @@ defmodule EmailProvider.Mail do
   unique index to tidy up a row nobody counts twice is not worth it.
   """
   def record_open(%Message{} = message, payload \\ %{}) do
-    if opened?(message) do
+    if opened?(message, payload["automated"]) do
       :repeat
     else
       record_event(message, "opened", payload)
@@ -635,8 +635,29 @@ defmodule EmailProvider.Mail do
     end
   end
 
-  defp opened?(%Message{id: id}) do
-    Repo.exists?(from e in Event, where: e.message_id == ^id and e.type == "opened")
+  # Once per message per class, rather than once per message.
+  #
+  # Business mail is usually fetched twice: the security gateway in front of
+  # the mailbox loads everything to vet it, and later the recipient may open
+  # it. Recording only the first hit gave the slot to whichever came first,
+  # which is almost always the gateway - so the reader's own open was never
+  # written down, and no amount of filtering afterwards could find it. The
+  # rate counts distinct messages, so a second row of the other kind cannot
+  # push anything over 100%, and a webhook receiver still gets one `opened`
+  # it can act on rather than a stream.
+  #
+  # A hit from before classification existed has no verdict and matches
+  # neither class: it is its own, so a later classified open is still
+  # recorded. Duplicates there are harmless for the same reason.
+  defp opened?(%Message{id: id}, automated) do
+    verdict = if is_boolean(automated), do: to_string(automated), else: nil
+
+    Repo.exists?(
+      from e in Event,
+        where:
+          e.message_id == ^id and e.type == "opened" and
+            fragment("?->>'automated'", e.payload) == ^verdict
+    )
   end
 
   # One message cannot be turned into unbounded webhook traffic. Nothing
@@ -881,13 +902,28 @@ defmodule EmailProvider.Mail do
   sent nothing has no open rate, which is not the same as an open rate of
   nought, and showing 0% to somebody who has just set up a domain reads as a
   fault in the service rather than an absence of mail.
+
+  Two pairs of numbers come back. `opened` and `clicked` count every hit,
+  which is what the figure has always been and what other providers report.
+  `read_opened` and `read_clicked` count only the hits
+  `EmailProvider.Delivery.Automated` attributed to a person, which on cold
+  mail to corporate mailboxes is the far smaller and far more useful number.
+
+  A hit recorded before classification existed is counted in the first pair
+  and not the second, since there is nothing on it to say which it was.
+  `EmailProvider.Release.reclassify_tracking/0` settles those from the evidence they still
+  carry; until it runs, the read figures understate.
   """
   @spec engagement(Domain.t()) :: %{
           delivered: non_neg_integer(),
           opened: non_neg_integer(),
           clicked: non_neg_integer(),
           open_rate: float() | nil,
-          click_rate: float() | nil
+          click_rate: float() | nil,
+          read_opened: non_neg_integer(),
+          read_clicked: non_neg_integer(),
+          read_open_rate: float() | nil,
+          read_click_rate: float() | nil
         }
   def engagement(%Domain{id: id}) do
     delivered =
@@ -909,21 +945,107 @@ defmodule EmailProvider.Mail do
               m.direction == "outbound" and m.test_mode == false,
           select: %{
             opened: filter(count(e.message_id, :distinct), e.type == "opened"),
-            clicked: filter(count(e.message_id, :distinct), e.type == "clicked")
+            clicked: filter(count(e.message_id, :distinct), e.type == "clicked"),
+            read_opened:
+              filter(
+                count(e.message_id, :distinct),
+                e.type == "opened" and fragment("?->>'automated'", e.payload) == "false"
+              ),
+            read_clicked:
+              filter(
+                count(e.message_id, :distinct),
+                e.type == "clicked" and fragment("?->>'automated'", e.payload) == "false"
+              )
           }
-      ) || %{opened: 0, clicked: 0}
+      ) || %{opened: 0, clicked: 0, read_opened: 0, read_clicked: 0}
 
     %{
       delivered: delivered,
       opened: counts.opened,
       clicked: counts.clicked,
       open_rate: rate(counts.opened, delivered),
-      click_rate: rate(counts.clicked, delivered)
+      click_rate: rate(counts.clicked, delivered),
+      read_opened: counts.read_opened,
+      read_clicked: counts.read_clicked,
+      read_open_rate: rate(counts.read_opened, delivered),
+      read_click_rate: rate(counts.read_clicked, delivered)
     }
   end
 
   defp rate(_count, 0), do: nil
   defp rate(count, delivered), do: Float.round(count * 100 / delivered, 1)
+
+  @doc """
+  Re-decide every recorded tracking hit against the current classifier.
+
+  Called through `EmailProvider.Release.reclassify_tracking/0`. Reads the two
+  signals the hit still carries - its user agent, and how long after delivery
+  it arrived - and rewrites the verdict only where it changed, so running this
+  twice costs one pass and no writes.
+
+  Returns what it examined and what it rewrote.
+  """
+  @spec reclassify_tracking_events() :: %{
+          examined: non_neg_integer(),
+          changed: non_neg_integer(),
+          readers: non_neg_integer(),
+          automated: non_neg_integer()
+        }
+  def reclassify_tracking_events do
+    query =
+      from e in Event,
+        left_join: m in Message,
+        on: m.id == e.message_id,
+        where: e.type in ["opened", "clicked"],
+        select: {e, m.delivered_at}
+
+    {:ok, totals} =
+      Repo.transaction(
+        fn ->
+          query
+          |> Repo.stream(max_rows: 500)
+          |> Enum.reduce(%{examined: 0, changed: 0, readers: 0, automated: 0}, &reclassify_hit/2)
+        end,
+        timeout: :infinity
+      )
+
+    totals
+  end
+
+  defp reclassify_hit({event, delivered_at}, totals) do
+    verdict =
+      Automated.payload(
+        event.payload["user-agent"],
+        hit_latency(event.occurred_at, delivered_at)
+      )
+
+    payload = Map.merge(event.payload, verdict) |> drop_stale_reason(verdict)
+    changed? = payload != event.payload
+
+    if changed? do
+      Repo.update_all(from(e in Event, where: e.id == ^event.id),
+        set: [payload: payload, updated_at: DateTime.utc_now() |> DateTime.truncate(:second)]
+      )
+    end
+
+    totals
+    |> Map.update!(:examined, &(&1 + 1))
+    |> Map.update!(:changed, &if(changed?, do: &1 + 1, else: &1))
+    |> Map.update!(if(verdict["automated"], do: :automated, else: :readers), &(&1 + 1))
+  end
+
+  # A hit reclassified from machine to person must not keep the reason it was
+  # called a machine for.
+  defp drop_stale_reason(payload, %{"automated" => false}),
+    do: Map.delete(payload, "automated-reason")
+
+  defp drop_stale_reason(payload, _verdict), do: payload
+
+  defp hit_latency(%DateTime{} = occurred_at, %DateTime{} = delivered_at) do
+    DateTime.diff(occurred_at, delivered_at)
+  end
+
+  defp hit_latency(_occurred_at, _delivered_at), do: nil
 
   @doc "Distinct tags in use on a domain, with how many messages carry each."
   def tags(%Domain{id: id}) do
