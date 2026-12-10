@@ -236,6 +236,39 @@ defmodule EmailProviderWeb.ConsoleController do
     end
   end
 
+  @doc """
+  GET /messages/:id/original
+
+  The message exactly as it arrived, as an `.eml` file.
+
+  Here because the console can only ever show an interpretation of a message —
+  the body it picked, the parts it could read — and when that interpretation
+  looks wrong the only way to settle it is the original. An `.eml` opens in
+  any mail client, so a reader who thinks something is missing can check
+  rather than take our word for it.
+
+  Served under the same rules as an attachment: it is a stranger's bytes, and
+  this one is a whole document of them.
+  """
+  def original(conn, %{"id" => id}) do
+    with %Mail.Message{} = message <- Mail.get_user_message(conn.assigns.current_user, id),
+         true <- Attachments.original?(message) do
+      conn
+      |> put_resp_content_type("application/octet-stream", nil)
+      |> put_resp_header(
+        "content-disposition",
+        ~s(attachment; filename="message-#{String.slice(message.id, 0..7)}.eml")
+      )
+      |> put_resp_header("x-content-type-options", "nosniff")
+      |> send_resp(200, message.mime_raw)
+    else
+      _ ->
+        conn
+        |> put_flash(:error, "The original of that message was not kept.")
+        |> redirect(to: "/messages/#{id}")
+    end
+  end
+
   # `String.to_integer/1` raises on anything that is not a number, and this one
   # comes out of a URL.
   defp position(value) do
@@ -249,12 +282,20 @@ defmodule EmailProviderWeb.ConsoleController do
     # Read back out of the raw message rather than stored separately; see
     # `EmailProvider.Mail.Attachments`. The body is rewritten here rather than
     # in the template so the template renders a string and nothing else.
-    attachments = Attachments.list(message)
+    parts = Attachments.state(message)
+
+    attachments =
+      case parts do
+        {:ok, list} -> list
+        _ -> []
+      end
 
     render(conn, :message,
       message: message,
       body_html: Attachments.inline(message.body_html, attachments),
       attachments: attachments,
+      parts: parts,
+      has_original: Attachments.original?(message),
       draft: draft,
       can_reply: Domains.sendable?(message.domain)
     )

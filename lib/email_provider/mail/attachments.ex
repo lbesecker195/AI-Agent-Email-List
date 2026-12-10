@@ -73,21 +73,58 @@ defmodule EmailProvider.Mail.Attachments do
   attachments and the download resolves one by running this again.
   """
   @spec list(Message.t() | map()) :: [attachment()]
-  def list(%{mime_raw: raw}) when is_binary(raw) and raw != "" do
-    case decode(raw) do
-      {:ok, decoded} ->
-        decoded
-        |> leaves()
-        |> drop_body_parts()
-        |> Enum.with_index()
-        |> Enum.map(fn {part, index} -> Map.put(part, :index, index) end)
-
-      :error ->
-        []
+  def list(message) do
+    case state(message) do
+      {:ok, attachments} -> attachments
+      _ -> []
     end
   end
 
-  def list(_message), do: []
+  @doc """
+  What is known about a message's parts, which is not the same question as
+  what they are.
+
+  An empty attachment list has three quite different causes and the reader
+  deserves to be told which one they are looking at:
+
+    * `{:ok, []}` — the message was read and carried nothing but its body. Any
+      picture it shows is hosted somewhere else and fetched by the reader.
+    * `:never_stored` — the message reached us already broken into fields, with
+      no original to keep. The parts were not lost here; they never arrived.
+      Mail that comes in over SMTP always has its original; mail posted to the
+      inbound endpoint as parsed fields never does.
+    * `:unreadable` — the original is stored but will not decode now. Rare, and
+      worth knowing about rather than rendering as "no attachments": it means
+      the bytes are there and this code cannot read them.
+
+  Without this, all three render as a message with nothing attached, and the
+  one question a reader actually has — is it missing, or was it never there? —
+  has no answer on the page.
+  """
+  @spec state(Message.t() | map()) :: {:ok, [attachment()]} | :never_stored | :unreadable
+  def state(%{mime_raw: raw}) when is_binary(raw) and raw != "" do
+    case decode(raw) do
+      {:ok, decoded} ->
+        attachments =
+          decoded
+          |> leaves()
+          |> drop_body_parts()
+          |> Enum.with_index()
+          |> Enum.map(fn {part, index} -> Map.put(part, :index, index) end)
+
+        {:ok, attachments}
+
+      :error ->
+        :unreadable
+    end
+  end
+
+  def state(_message), do: :never_stored
+
+  @doc "Whether the original bytes of this message were kept."
+  @spec original?(Message.t() | map()) :: boolean()
+  def original?(%{mime_raw: raw}), do: is_binary(raw) and raw != ""
+  def original?(_message), do: false
 
   @doc "The attachment at `index`, or `:error`."
   @spec fetch(Message.t() | map(), integer()) :: {:ok, attachment()} | :error
