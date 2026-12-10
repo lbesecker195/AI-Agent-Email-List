@@ -36,9 +36,12 @@ defmodule EmailProviderWeb.MessageController do
   def create_mime(conn, %{"message" => raw} = params) when is_binary(raw) do
     parsed = EmailProvider.Delivery.Inbound.parse(raw)
 
+    # "message" deliberately stays in: Params carries it through to the
+    # stored row so the message goes out exactly as it was handed to us,
+    # attachments and inline images included. The parsed fields below only
+    # fill in what the caller did not state outright.
     merged =
       params
-      |> Map.drop(["message"])
       |> Map.put_new("from", parsed.from)
       |> Map.put_new("to", params["to"] || parsed.to)
       |> Map.put_new("subject", parsed.subject)
