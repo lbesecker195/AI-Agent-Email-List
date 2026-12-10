@@ -9,6 +9,7 @@ defmodule EmailProviderWeb.ConsoleController do
   use EmailProviderWeb, :controller
 
   alias EmailProvider.{Accounts, Domains, Mail, Warmup}
+  alias EmailProvider.Mail.Attachments
   alias EmailProviderWeb.Plugs.BrowserAuth
 
   plug :put_view, html: EmailProviderWeb.ConsoleHTML
@@ -203,9 +204,57 @@ defmodule EmailProviderWeb.ConsoleController do
 
   # The reply form is drawn whether or not the domain can send, so the page
   # says why it cannot rather than leaving the person to wonder where it went.
+  @doc """
+  GET /messages/:id/attachments/:index
+
+  One part of a received message, as a download.
+
+  Always `application/octet-stream`, always `Content-Disposition: attachment`,
+  always `nosniff`. The bytes are a stranger's, and the content type they
+  declared is a stranger's too: served inline under its own type, an HTML or
+  SVG part would run script on this origin with this session's cookies. There
+  is nothing to be gained by trusting it — a browser saves the file either
+  way, and the pictures a reader actually wants to see are already in the page.
+  """
+  def attachment(conn, %{"id" => id, "index" => index}) do
+    with %Mail.Message{} = message <- Mail.get_user_message(conn.assigns.current_user, id),
+         {:ok, position} <- position(index),
+         {:ok, attachment} <- Attachments.fetch(message, position) do
+      conn
+      |> put_resp_content_type("application/octet-stream", nil)
+      |> put_resp_header(
+        "content-disposition",
+        ~s(attachment; filename="#{Attachments.safe_filename(attachment)}")
+      )
+      |> put_resp_header("x-content-type-options", "nosniff")
+      |> send_resp(200, attachment.data)
+    else
+      _ ->
+        conn
+        |> put_flash(:error, "That attachment is not there.")
+        |> redirect(to: "/messages/#{id}")
+    end
+  end
+
+  # `String.to_integer/1` raises on anything that is not a number, and this one
+  # comes out of a URL.
+  defp position(value) do
+    case Integer.parse(value) do
+      {index, ""} when index >= 0 -> {:ok, index}
+      _ -> :error
+    end
+  end
+
   defp render_message(conn, message, draft) do
+    # Read back out of the raw message rather than stored separately; see
+    # `EmailProvider.Mail.Attachments`. The body is rewritten here rather than
+    # in the template so the template renders a string and nothing else.
+    attachments = Attachments.list(message)
+
     render(conn, :message,
       message: message,
+      body_html: Attachments.inline(message.body_html, attachments),
+      attachments: attachments,
       draft: draft,
       can_reply: Domains.sendable?(message.domain)
     )
