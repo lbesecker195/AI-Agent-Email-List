@@ -361,6 +361,62 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
     end
   end
 
+  describe "a message this account sent with a file on it" do
+    setup do
+      user = account()
+      domain = domain_fixture(user)
+
+      {:ok, [message]} =
+        EmailProvider.Mail.send_message(user, domain, %{
+          "from" => "billing@#{domain.name}",
+          "to" => "customer@example.com",
+          "subject" => "Invoice",
+          "text" => "Attached.",
+          "o:testmode" => "yes",
+          "attachment" => %Plug.Upload{
+            path: write_temp("invoice.pdf", "%PDF-1.4 sent"),
+            filename: "invoice.pdf",
+            content_type: "application/pdf"
+          }
+        })
+
+      %{conn: build_conn() |> sign_in(user), user: user, message: message}
+    end
+
+    defp write_temp(name, data) do
+      path = Path.join(System.tmp_dir!(), "#{System.unique_integer([:positive])}-#{name}")
+      File.write!(path, data)
+      on_exit(fn -> File.rm(path) end)
+      path
+    end
+
+    test "lists what it was sent with and hands the file back", %{
+      conn: conn,
+      user: user,
+      message: message
+    } do
+      body = conn |> get("/messages/#{message.id}") |> html_response(200)
+
+      assert body =~ "Attachments"
+      assert body =~ "invoice.pdf"
+
+      download =
+        build_conn() |> sign_in(user) |> get("/messages/#{message.id}/attachments/0")
+
+      assert download.status == 200
+      assert download.resp_body == "%PDF-1.4 sent"
+    end
+
+    test "is not told it arrived in pieces", %{conn: conn, message: message} do
+      body = conn |> get("/messages/#{message.id}") |> html_response(200)
+
+      # Wording written for received mail, and nonsense on a message this
+      # account sent itself.
+      refute body =~ "reached us already split into fields"
+      refute body =~ "carried no files of its own"
+    end
+  end
+
   describe "a message that carries its pictures with it" do
     @png "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
 

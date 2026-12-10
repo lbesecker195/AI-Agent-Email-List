@@ -43,7 +43,10 @@ defmodule EmailProvider.Delivery.Mime do
     text = Map.get(message, :body_text)
     html = message |> Map.get(:body_html) |> Tracking.apply_to(message)
 
-    {content_headers, body} = body_for(text, html)
+    {content_headers, body} =
+      text
+      |> body_for(html)
+      |> with_attachments(Map.get(message, :attachments, []))
 
     base = [
       {"From", Map.get(message, :sender)},
@@ -110,6 +113,96 @@ defmodule EmailProvider.Delivery.Mime do
        {"Content-Type", "text/plain; charset=utf-8"},
        {"Content-Transfer-Encoding", "base64"}
      ], base64_lines(text || "") <> "\r\n"}
+  end
+
+  # The body as built above becomes one part inside a multipart, rather than
+  # the message itself. Structure follows what mail clients expect:
+  #
+  #     multipart/mixed
+  #     ├── multipart/related         (only when something is inline)
+  #     │   ├── the body (text, html, or multipart/alternative)
+  #     │   └── inline parts, referenced from the html by content id
+  #     └── attachments
+  #
+  # Wrapping here rather than when the message is stored is what keeps open
+  # and click tracking working: `parts/2` has already rewritten the html
+  # above, and the row still holds the sender's own.
+  defp with_attachments(built, []), do: built
+
+  defp with_attachments(built, attachments) when is_list(attachments) do
+    {inline, attached} = Enum.split_with(attachments, &(&1.disposition == "inline"))
+
+    built
+    |> nest("multipart/related", inline)
+    |> nest("multipart/mixed", attached)
+  end
+
+  # Not loaded is not the same as none, and guessing "none" here would put a
+  # message on the wire without the files the sender attached — the exact
+  # failure this code exists to stop. Delivery preloads them; anything that
+  # renders a stored message has to do the same.
+  defp with_attachments(_built, %Ecto.Association.NotLoaded{}) do
+    raise ArgumentError,
+          "cannot render a message whose attachments are not loaded: " <>
+            "preload :attachments before rendering"
+  end
+
+  defp with_attachments(built, _none), do: built
+
+  defp nest(built, _type, []), do: built
+
+  defp nest({content_headers, body}, type, parts) do
+    boundary = "--=_ep_" <> (16 |> :crypto.strong_rand_bytes() |> Base.encode16(case: :lower))
+
+    inner =
+      content_headers
+      |> Enum.map(fn {name, value} -> "#{name}: #{value}" end)
+      |> Enum.join("\r\n")
+
+    body =
+      [
+        "--" <> boundary,
+        inner,
+        "",
+        body,
+        Enum.map(parts, &part(&1, boundary)),
+        "--" <> boundary <> "--",
+        ""
+      ]
+      |> List.flatten()
+      |> Enum.join("\r\n")
+
+    {[{"Content-Type", ~s(#{type}; boundary="#{boundary}")}], body}
+  end
+
+  defp part(attachment, boundary) do
+    filename = header_safe(attachment.filename)
+
+    [
+      "--" <> boundary,
+      ~s(Content-Type: #{header_safe(attachment.content_type)}; name="#{filename}"),
+      "Content-Transfer-Encoding: base64",
+      ~s(Content-Disposition: #{attachment.disposition}; filename="#{filename}"),
+      content_id_header(attachment),
+      "",
+      base64_lines(attachment.data)
+    ]
+    |> Enum.reject(&is_nil/1)
+  end
+
+  defp content_id_header(%{content_id: id}) when is_binary(id) and id != "",
+    do: "Content-ID: <#{header_safe(id)}>"
+
+  defp content_id_header(_attachment), do: nil
+
+  # A filename comes from whoever sent the message. A newline in it would end
+  # the header and begin one of the sender's choosing; a quote would end the
+  # quoted string. Neither belongs in a header this code is writing.
+  defp header_safe(value) do
+    value
+    |> to_string()
+    |> String.replace(~r/[\r\n"\\]/, "")
+    |> String.slice(0, 200)
   end
 
   defp base64_lines(content) do

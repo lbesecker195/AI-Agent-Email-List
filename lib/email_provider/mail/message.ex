@@ -53,6 +53,10 @@ defmodule EmailProvider.Mail.Message do
     belongs_to :domain, EmailProvider.Domains.Domain
     has_many :events, EmailProvider.Mail.Event
 
+    # Outbound only, and never loaded unless asked for: these rows hold whole
+    # files. Received mail keeps its parts in mime_raw instead.
+    has_many :attachments, EmailProvider.Mail.Attachment, preload_order: [asc: :position]
+
     timestamps()
   end
 

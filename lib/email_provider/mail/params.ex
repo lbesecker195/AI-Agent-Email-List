@@ -28,7 +28,8 @@ defmodule EmailProvider.Mail.Params do
             test_mode: false,
             delivery_time: nil,
             tracking_opens: nil,
-            tracking_clicks: nil
+            tracking_clicks: nil,
+            attachments: []
 
   @doc "Build from the raw params map. Returns `{:ok, params}` or `{:error, reason}`."
   @spec parse(map()) :: {:ok, t()} | {:error, String.t()}
@@ -56,10 +57,93 @@ defmodule EmailProvider.Mail.Params do
     with {:ok, params} <- validate_from(params),
          {:ok, params} <- validate_to(params),
          {:ok, params} <- validate_body(params),
-         {:ok, params} <- parse_delivery_time(params, raw["o:deliverytime"]) do
+         {:ok, params} <- parse_delivery_time(params, raw["o:deliverytime"]),
+         {:ok, params} <- parse_attachments(params, raw) do
       {:ok, params}
     end
   end
+
+  # Mailgun sends files as `attachment` and `inline`, repeated once per file.
+  # An `inline` part is referenced from the HTML as `cid:` its own filename,
+  # which is Mailgun's rule and the one their clients already follow.
+  #
+  # A caller who posts these to a service that ignores them gets a 200 and a
+  # message with no files on it, which is the one outcome worth ruling out.
+  defp parse_attachments(params, raw) do
+    uploads =
+      Enum.map(list_uploads(raw["attachment"]), &{&1, "attachment"}) ++
+        Enum.map(list_uploads(raw["inline"]), &{&1, "inline"})
+
+    case read_uploads(uploads) do
+      {:ok, []} -> {:ok, params}
+      {:ok, attachments} -> check_size(%{params | attachments: attachments})
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp list_uploads(nil), do: []
+  defp list_uploads(%Plug.Upload{} = upload), do: [upload]
+  defp list_uploads(uploads) when is_list(uploads), do: Enum.filter(uploads, &upload?/1)
+  defp list_uploads(_other), do: []
+
+  defp upload?(%Plug.Upload{}), do: true
+  defp upload?(_other), do: false
+
+  defp read_uploads(uploads) do
+    uploads
+    |> Enum.with_index()
+    |> Enum.reduce_while({:ok, []}, fn {{upload, disposition}, index}, {:ok, acc} ->
+      case File.read(upload.path) do
+        {:ok, data} ->
+          {:cont, {:ok, [attachment(upload, disposition, data, index) | acc]}}
+
+        {:error, reason} ->
+          {:halt, {:error, "could not read '#{upload.filename}': #{:file.format_error(reason)}"}}
+      end
+    end)
+    |> case do
+      {:ok, attachments} -> {:ok, Enum.reverse(attachments)}
+      {:error, reason} -> {:error, reason}
+    end
+  end
+
+  defp attachment(upload, disposition, data, index) do
+    filename = upload.filename || "attachment-#{index + 1}"
+
+    %{
+      position: index,
+      filename: filename,
+      content_type: upload.content_type || "application/octet-stream",
+      disposition: disposition,
+      # Mailgun references an inline part by its filename, so that is the
+      # content id to give it; an ordinary attachment has none.
+      content_id: if(disposition == "inline", do: filename),
+      size: byte_size(data),
+      data: data
+    }
+  end
+
+  # Base64 adds a third, and a receiver's limit applies to what arrives on the
+  # wire rather than to the files themselves, so the cap is measured there.
+  # Refusing at 25 MB is both Gmail's limit and roughly everybody else's.
+  @max_encoded 25_000_000
+
+  defp check_size(%{attachments: attachments} = params) do
+    encoded = attachments |> Enum.map(&encoded_size(&1.size)) |> Enum.sum()
+
+    if encoded > @max_encoded do
+      {:error,
+       "attachments total #{div(encoded, 1_000_000)} MB once encoded for mail, " <>
+         "over the #{div(@max_encoded, 1_000_000)} MB a message may carry"}
+    else
+      {:ok, params}
+    end
+  end
+
+  defp encoded_size(bytes), do: div(bytes + 2, 3) * 4
+
+  @doc "The largest a message's files may be, measured as they go on the wire."
+  def max_encoded_size, do: @max_encoded
 
   defp validate_from(%{from: nil}), do: {:error, "'from' parameter is missing"}
   defp validate_from(%{from: ""}), do: {:error, "'from' parameter is missing"}

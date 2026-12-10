@@ -46,7 +46,7 @@ defmodule EmailProvider.Mail do
   alias EmailProvider.Accounts.User
   alias EmailProvider.Delivery.{Dkim, Mime, Sender}
   alias EmailProvider.Domains.Domain
-  alias EmailProvider.Mail.{Event, Message, Params}
+  alias EmailProvider.Mail.{Attachment, Event, Message, Params}
 
   @max_attempts 5
 
@@ -348,6 +348,23 @@ defmodule EmailProvider.Mail do
       tracking_clicks: resolve_tracking(params.tracking_clicks, domain.tracking_clicks)
     })
     |> Repo.insert!()
+    |> attach(params.attachments)
+  end
+
+  # Per-recipient sends make one message each, and each gets its own copy of
+  # the files: a message is the unit that goes on the wire, and sharing rows
+  # between them would mean one recipient's delete reaching another's mail.
+  defp attach(%Message{} = message, []), do: %{message | attachments: []}
+
+  defp attach(%Message{} = message, attachments) do
+    rows =
+      Enum.map(attachments, fn attachment ->
+        %Attachment{}
+        |> Attachment.changeset(Map.put(attachment, :message_id, message.id))
+        |> Repo.insert!()
+      end)
+
+    %{message | attachments: rows}
   end
 
   defp resolve_tracking(nil, domain_default), do: domain_default
@@ -383,7 +400,9 @@ defmodule EmailProvider.Mail do
     # before the claim, so its in-memory status is still "queued"; writing
     # "queued" back onto it through a changeset would diff to no change at all
     # and silently leave the row claimed forever.
-    message = Message |> Repo.get!(message.id) |> Repo.preload(:domain)
+    # Attachments are preloaded here and nowhere else: they are whole files,
+    # and this is the one moment they are needed.
+    message = Message |> Repo.get!(message.id) |> Repo.preload([:domain, :attachments])
     envelope_to = Enum.uniq(message.recipients ++ message.cc ++ message.bcc)
     from = Suppressions.extract_address(message.sender)
 
@@ -668,6 +687,9 @@ defmodule EmailProvider.Mail do
             where: m.id == ^id and m.user_id == ^user_id,
             preload: [
               :domain,
+              # One message, so its files are worth loading; the inbox list
+              # deliberately does not preload these.
+              :attachments,
               events: ^from(e in EmailProvider.Mail.Event, order_by: e.occurred_at)
             ]
         )

@@ -92,7 +92,9 @@ defmodule EmailProvider.Mail.Attachments do
     * `:never_stored` — the message reached us already broken into fields, with
       no original to keep. The parts were not lost here; they never arrived.
       Mail that comes in over SMTP always has its original; mail posted to the
-      inbound endpoint as parsed fields never does.
+      inbound endpoint as parsed fields never does. Received mail only: a sent
+      message is read from its own attachment rows, which are what went on the
+      wire, so it is never in this state.
     * `:unreadable` — the original is stored but will not decode now. Rare, and
       worth knowing about rather than rendering as "no attachments": it means
       the bytes are there and this code cannot read them.
@@ -102,6 +104,27 @@ defmodule EmailProvider.Mail.Attachments do
   has no answer on the page.
   """
   @spec state(Message.t() | map()) :: {:ok, [attachment()]} | :never_stored | :unreadable
+  def state(%{direction: "outbound", attachments: rows}) when is_list(rows) do
+    {:ok,
+     rows
+     |> Enum.sort_by(& &1.position)
+     |> Enum.with_index()
+     |> Enum.map(fn {row, index} ->
+       # Same shape a received message's parts take, so the console renders
+       # sent and received mail with one template rather than two.
+       %{
+         index: index,
+         filename: row.filename,
+         content_type: row.content_type,
+         content_id: row.content_id,
+         inline?: row.disposition == "inline",
+         size: row.size,
+         data: row.data,
+         body_candidate?: false
+       }
+     end)}
+  end
+
   def state(%{mime_raw: raw}) when is_binary(raw) and raw != "" do
     case decode(raw) do
       {:ok, decoded} ->
