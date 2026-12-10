@@ -583,7 +583,7 @@ Practical mapping for product engineers:
 | `delivered` | Receiving server accepted the message |
 | `failed` | Temporary or permanent failure; inspect severity |
 | `rejected` | Rejected before/at acceptance path—read details |
-| `opened` / `clicked` | Engagement (privacy and client quirks apply) |
+| `opened` / `clicked` | Engagement, and only for mail you tracked — see the next section |
 | `complained` | Spam complaint—treat like poison for that recipient |
 | `unsubscribed` | Honor immediately in product + suppressions |
 | `stored` / `received` | Inbound/storage related |
@@ -591,6 +591,52 @@ Practical mapping for product engineers:
 Hard bounce behavior: permanent failures typically land the address on the bounce suppression list. Do not remove hard bounces to “try again.” Translate chains for humans: accepted→delivered success; accepted→failed permanent means bounce already suppressing; accepted alone means still in flight.
 
 Polling advice from the service: poll every few seconds briefly, then stop—most deliveries settle quickly; deferred mail needs webhooks, not infinite polls.
+
+### Open and click tracking: switching it on, and what it records
+
+`opened` and `clicked` only ever appear for mail you asked to have tracked. Both switches are **off by default**, on the domain and on the message, and an untracked send goes out byte for byte as you composed it.
+
+Per message, Mailgun-shaped:
+
+```bash
+curl -X POST https://ai.agentemaillist.com/v3/mail.yourcompany.com/messages \
+  --user 'api:KEY' \
+  -F from='Billing <billing@mail.yourcompany.com>' \
+  -F to='customer@example.com' \
+  -F subject='Your invoice' \
+  -F text='Invoice attached.' \
+  -F html='<html><body><p><a href="https://app.yourcompany.com/invoice/9">View invoice</a></p></body></html>' \
+  -F o:tracking-opens=yes \
+  -F o:tracking-clicks=yes
+```
+
+`o:tracking=yes` sets both at once. Per domain, `PUT /v3/domains/:domain` with `tracking_opens` / `tracking_clicks` sets the default a message inherits when it says nothing; an explicit `o:tracking-opens=no` on a send wins over a domain that says yes.
+
+**What changes on the wire.** With opens on, a 1×1 transparent GIF is inserted just inside the closing `</body>` tag. With clicks on, every `http(s)` link in the HTML part is rewritten to a short `/c/<token>` URL on `ai.agentemaillist.com` that redirects to your original destination. Both happen when the message is rendered for delivery, so the copy stored here keeps your own HTML, and the message view in the console shows your real links.
+
+**What is never tracked**, whatever the flags say:
+
+- a message with no HTML part — there is nowhere to put a pixel, and rewriting prose is not something we will do to your text
+- a `messages.mime` send — you composed those bytes and DKIM signs exactly those bytes
+- inbound mail
+- a link in an anchor carrying `data-no-track`, which is the per-link escape hatch
+- anything that looks like an unsubscribe link — breaking one of those is a compliance problem, not a missing statistic
+
+**One `opened` per message, every `clicked`.** A mail client that re-renders a window fetches the pixel again; those later fetches are not events, because they are a fact about the client rather than about the reader. Clicks are different: each one is a deliberate act on a named URL, so each is recorded with the destination it went to — up to a ceiling of 120 per message per hour, past which the reader is still redirected but the click stops being recorded. Nothing authenticates at these endpoints, and that ceiling is what stops a token somebody lifted out of a message from turning into unbounded POSTs at your webhook.
+
+**What lands in the event payload**, and therefore in the webhook:
+
+| Field | On | Value |
+|-------|----|-------|
+| `user-agent` | both | The string the fetching client sent — the difference between a reader and a prefetching proxy |
+| `client-hash` | both | A keyed hash of the connecting address. Never the address itself |
+| `url` | `clicked` | The destination, taken from the stored message |
+
+No IP address and no geolocation. We have no source for location better than a guess, and an address is the field that would turn an engagement statistic into a record of where somebody was reading their mail.
+
+**Tokens.** A tracking URL carries nothing but encrypted ciphertext — no message id, no recipient address — because a URL is written into the logs of every proxy between your recipient and us. Tokens are keyed to this deployment, so rotating the service's secret retires every link already sitting in somebody's inbox: those links stop working and those opens stop counting. A token that does not verify gets the pixel anyway (a 404 would render as a broken image in your mail) and gets a `404` at the click endpoint, because without a verified token there is nowhere to send a reader.
+
+**Read opens with suspicion.** Image blocking is the default in several clients, Apple Mail Privacy Protection prefetches without a human present, and corporate gateways do both. An open rate is a floor on readership and a noisy one; a click is the signal worth building product on. If you only need to know the mail arrived, `delivered` already told you, and you can leave both switches off.
 
 ### Webhook endpoint design + signature verify pattern
 
