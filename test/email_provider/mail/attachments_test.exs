@@ -104,9 +104,11 @@ defmodule EmailProvider.Mail.AttachmentsTest do
       assert [] = raw |> message() |> Attachments.list()
     end
 
-    test "a message with no raw bytes, or bytes that will not parse, has none either" do
+    test "a message with no raw bytes, or bytes that make no sense, has none either" do
       assert Attachments.list(%{mime_raw: nil}) == []
       assert Attachments.list(%{mime_raw: ""}) == []
+      # The decoder is forgiving: a line of prose reads as a bare body with
+      # nothing attached rather than as a failure.
       assert Attachments.list(%{mime_raw: "this was never a message"}) == []
       assert Attachments.list(%{}) == []
     end
@@ -224,6 +226,44 @@ defmodule EmailProvider.Mail.AttachmentsTest do
     test "falls back to the position when nothing is left of the name" do
       assert Attachments.safe_filename(%{filename: "", index: 2}) == "attachment-3"
       assert Attachments.safe_filename(%{filename: "///", index: 0}) == "attachment-1"
+    end
+  end
+
+  describe "state/1" do
+    test "tells a message that carried nothing from one we never got whole" do
+      assert {:ok, [_logo]} = related() |> message() |> Attachments.state()
+
+      body_only = """
+      From: a@example.com\r
+      To: b@example.com\r
+      Content-Type: text/html\r
+      \r
+      <p>Just words</p>\r
+      """
+
+      assert {:ok, []} = body_only |> message() |> Attachments.state()
+
+      # Posted to the inbound endpoint as parsed fields: there was never an
+      # original to keep, which is a different answer from "carried nothing".
+      assert :never_stored = Attachments.state(%{mime_raw: nil})
+      assert :never_stored = Attachments.state(%{mime_raw: ""})
+      assert :never_stored = Attachments.state(%{})
+
+      # Stored, but not readable now: a multipart whose boundary never appears
+      # is the shape `Delivery.Inbound` already has a fallback for. Also not
+      # the same answer as carrying nothing.
+      broken =
+        "From: a@example.com\r\nContent-Type: multipart/mixed; boundary=\"GONE\"\r\n\r\nno parts\r\n"
+
+      assert :unreadable = Attachments.state(%{mime_raw: broken})
+      assert [] = Attachments.list(%{mime_raw: broken})
+    end
+
+    test "says whether the original was kept" do
+      assert Attachments.original?(%{mime_raw: "From: a@example.com"})
+      refute Attachments.original?(%{mime_raw: nil})
+      refute Attachments.original?(%{mime_raw: ""})
+      refute Attachments.original?(%{})
     end
   end
 

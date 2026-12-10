@@ -450,6 +450,59 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       assert conn.resp_body == Base.decode64!("JVBERi0xLjQK")
     end
 
+    test "hands over the message exactly as it arrived", %{conn: conn, message: message} do
+      conn = get(conn, "/messages/#{message.id}/original")
+
+      assert conn.status == 200
+      assert get_resp_header(conn, "content-type") == ["application/octet-stream"]
+      assert get_resp_header(conn, "x-content-type-options") == ["nosniff"]
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ ".eml"
+      assert conn.resp_body =~ "Content-Type: multipart/related"
+    end
+
+    test "says a message carried nothing rather than leaving it ambiguous", %{user: user} do
+      domain = domain_fixture(user)
+
+      {:ok, plain} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "someone@elsewhere.test",
+          recipients: ["me@#{domain.name}"],
+          subject: "No parts at all",
+          text: "Just words.",
+          raw: "From: someone@elsewhere.test\r\nSubject: No parts at all\r\n\r\nJust words.\r\n"
+        })
+
+      body = build_conn() |> sign_in(user) |> get("/messages/#{plain.id}") |> html_response(200)
+
+      assert body =~ "carried no files of its own"
+      assert body =~ "/messages/#{plain.id}/original"
+    end
+
+    test "says so when the message never reached us whole", %{user: user} do
+      domain = domain_fixture(user)
+
+      # What the inbound endpoint stores when a forwarder posts parsed fields.
+      {:ok, forwarded} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "someone@elsewhere.test",
+          recipients: ["me@#{domain.name}"],
+          subject: "Forwarded in pieces",
+          html: "<p>A picture was here</p>"
+        })
+
+      body =
+        build_conn() |> sign_in(user) |> get("/messages/#{forwarded.id}") |> html_response(200)
+
+      assert body =~ "never received"
+      refute body =~ "/messages/#{forwarded.id}/original"
+
+      # And the download says the same rather than erroring.
+      conn = build_conn() |> sign_in(user) |> get("/messages/#{forwarded.id}/original")
+      assert redirected_to(conn) == "/messages/#{forwarded.id}"
+      assert Phoenix.Flash.get(conn.assigns.flash, :error) =~ "was not kept"
+    end
+
     test "will not hand an attachment to another account", %{message: message} do
       conn =
         build_conn() |> sign_in(account()) |> get("/messages/#{message.id}/attachments/0")

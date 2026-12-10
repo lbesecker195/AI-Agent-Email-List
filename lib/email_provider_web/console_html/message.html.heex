@@ -66,6 +66,29 @@
   </div>
 
   <%!--
+    What is known about the parts, not just what they are. An empty list means
+    three different things — carried nothing, never received, cannot be read —
+    and a reader looking for a missing picture needs to be told which.
+  --%>
+  <p class="hint" style="margin: 0.6rem 0 0">
+    <span :if={@parts == {:ok, []}}>
+      This message carried no files of its own. Any pictures in it are hosted
+      elsewhere and fetched by your browser when it displays the message.
+    </span>
+    <span :if={@parts == :never_stored}>
+      This message reached us already split into fields rather than as a whole
+      message, so anything it carried was never received and cannot be shown.
+    </span>
+    <span :if={@parts == :unreadable}>
+      The original of this message is stored but cannot be read back, so its
+      attachments are unavailable. The download below is the message as it arrived.
+    </span>
+    <a :if={@has_original} href={"/messages/#{@message.id}/original"}>
+      Download the original message (.eml)
+    </a>
+  </p>
+
+  <%!--
     The parts of the message that are not its body, read back out of the raw
     bytes it arrived as. Pictures the message carries are already in the body
     above as data: URIs, which is why a thumbnail here needs no request of its
