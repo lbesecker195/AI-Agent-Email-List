@@ -26,6 +26,32 @@ defmodule EmailProviderWeb.ConsoleHTML do
   def rate(percentage), do: :erlang.float_to_binary(percentage, decimals: 1) <> "%"
 
   @doc """
+  A link to one box of the inbox, carrying the search term with it.
+
+  Built here rather than in the template because a URL assembled out of
+  interpolated fragments in HEEx is where an unescaped query string goes
+  wrong; `URI.encode_query/1` is the whole point of this function.
+  """
+  def box_url(box, query), do: messages_url(box, query, 1)
+
+  @doc "A link to a page of the current box and search."
+  def page_url(box, query, page), do: messages_url(box, query, page)
+
+  defp messages_url(box, query, page) do
+    params =
+      [box: box]
+      |> then(fn p -> if query in [nil, ""], do: p, else: p ++ [q: query] end)
+      |> then(fn p -> if page > 1, do: p ++ [page: page], else: p end)
+
+    "/messages?" <> URI.encode_query(params)
+  end
+
+  @doc "Names the box in a sentence, or says nothing when every box is shown."
+  def box_suffix("inbox"), do: " in your inbox"
+  def box_suffix("sent"), do: " you have sent"
+  def box_suffix(_all), do: ""
+
+  @doc """
   The shared chrome.
 
   The navigation only appears for a signed-in visitor, so the login and signup

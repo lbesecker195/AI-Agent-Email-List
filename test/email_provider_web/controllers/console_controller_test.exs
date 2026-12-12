@@ -266,18 +266,36 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       %{conn: sign_in(conn, user), user: user, domain: domain}
     end
 
-    test "a row in the inbox links to its detail page", %{conn: conn, user: user, domain: domain} do
-      {:ok, [message]} =
-        EmailProvider.Mail.send_message(
-          user,
-          domain,
-          send_params(domain, %{"subject" => "Clickable subject"})
-        )
+    test "a row links to its detail page", %{conn: conn, domain: domain} do
+      {:ok, message} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "someone@elsewhere.test",
+          recipients: ["me@#{domain.name}"],
+          subject: "Clickable subject",
+          text: "Hello."
+        })
 
       body = conn |> get("/messages") |> html_response(200)
 
       assert body =~ "/messages/#{message.id}"
       assert body =~ "Clickable subject"
+    end
+
+    test "sent mail is a tab away, not mixed into the inbox", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      {:ok, [sent]} =
+        EmailProvider.Mail.send_message(
+          user,
+          domain,
+          send_params(domain, %{"subject" => "Something I sent"})
+        )
+
+      refute conn |> get("/messages") |> html_response(200) =~ "Something I sent"
+      assert conn |> get("/messages?box=sent") |> html_response(200) =~ "Something I sent"
+      assert conn |> get("/messages?box=all") |> html_response(200) =~ "/messages/#{sent.id}"
     end
 
     test "shows the body, correspondents, and status of a sent message", %{
@@ -1027,6 +1045,197 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
                  "_csrf_token",
                "#{path} has an unprotected form"
       end
+    end
+  end
+
+  describe "finding mail" do
+    setup %{conn: conn} do
+      user = user_fixture()
+      domain = domain_fixture(user)
+      %{conn: sign_in(conn, user), user: user, domain: domain}
+    end
+
+    defp inbound(domain, attrs) do
+      {:ok, message} =
+        EmailProvider.Mail.receive_message(
+          domain,
+          Map.merge(
+            %{
+              sender: "someone@elsewhere.test",
+              recipients: ["me@#{domain.name}"],
+              subject: "A subject",
+              text: "A body."
+            },
+            attrs
+          )
+        )
+
+      message
+    end
+
+    test "searches the sender's address", %{conn: conn, domain: domain} do
+      inbound(domain, %{sender: "alice@accounts.test", subject: "From Alice"})
+      inbound(domain, %{sender: "bob@elsewhere.test", subject: "From Bob"})
+
+      body = conn |> get("/messages?q=alice@accounts.test") |> html_response(200)
+
+      assert body =~ "From Alice"
+      refute body =~ "From Bob"
+    end
+
+    test "searches the subject", %{conn: conn, domain: domain} do
+      inbound(domain, %{subject: "Invoice 2291"})
+      inbound(domain, %{subject: "Something else"})
+
+      body = conn |> get("/messages?q=invoice") |> html_response(200)
+
+      assert body =~ "Invoice 2291"
+      refute body =~ "Something else"
+    end
+
+    test "searches the body, which is not shown in the list", %{conn: conn, domain: domain} do
+      inbound(domain, %{subject: "Has the word", text: "There is a pelican in this one."})
+      inbound(domain, %{subject: "Has not", text: "Nothing of the sort."})
+
+      body = conn |> get("/messages?q=pelican") |> html_response(200)
+
+      assert body =~ "Has the word"
+      refute body =~ "Has not"
+    end
+
+    test "searches the recipients of sent mail", %{conn: conn, user: user, domain: domain} do
+      {:ok, _} =
+        EmailProvider.Mail.send_message(
+          user,
+          domain,
+          send_params(domain, %{"to" => "hunted@example.test", "subject" => "To the hunted"})
+        )
+
+      body = conn |> get("/messages?box=sent&q=hunted@example.test") |> html_response(200)
+
+      assert body =~ "To the hunted"
+    end
+
+    test "search is case-insensitive", %{conn: conn, domain: domain} do
+      inbound(domain, %{subject: "Quarterly Report"})
+
+      assert conn |> get("/messages?q=QUARTERLY") |> html_response(200) =~ "Quarterly Report"
+    end
+
+    test "a wildcard typed into the box is searched for literally", %{
+      conn: conn,
+      domain: domain
+    } do
+      inbound(domain, %{subject: "Literal % sign"})
+      inbound(domain, %{subject: "No sign here"})
+
+      body = conn |> get("/messages?q=%25") |> html_response(200)
+
+      assert body =~ "Literal"
+      refute body =~ "No sign here"
+    end
+
+    test "searching does not reach another account's mail", %{conn: conn, domain: domain} do
+      inbound(domain, %{subject: "Mine alone"})
+
+      stranger = user_fixture()
+      stranger_domain = domain_fixture(stranger)
+      inbound(stranger_domain, %{subject: "Mine alone"})
+
+      body = conn |> get("/messages?q=Mine alone") |> html_response(200)
+
+      assert body =~ "1 message"
+    end
+
+    test "nothing found says so, and names what was searched for", %{conn: conn} do
+      body = conn |> get("/messages?q=nothing+matches+this") |> html_response(200)
+
+      assert body =~ "Nothing matches"
+      assert body =~ "nothing matches this"
+    end
+  end
+
+  describe "paging through mail" do
+    setup %{conn: conn} do
+      user = user_fixture()
+      domain = domain_fixture(user)
+
+      # Inserted straight in rather than through receive_message: thirty trips
+      # through screening per test starved the sandbox pool and failed an
+      # unrelated test. Explicit timestamps a minute apart also make "newest
+      # first" something this actually tests, instead of leaning on the id.
+      now = DateTime.utc_now()
+
+      rows =
+        for n <- 1..30 do
+          %{
+            id: Ecto.UUID.generate(),
+            user_id: user.id,
+            domain_id: domain.id,
+            direction: "inbound",
+            storage_key: Ecto.UUID.generate(),
+            sender: "sender#{n}@elsewhere.test",
+            recipients: ["me@#{domain.name}"],
+            cc: [],
+            subject: "Message number #{n}",
+            body_text: "Body #{n}.",
+            status: "received",
+            folder: "inbox",
+            test_mode: false,
+            inserted_at: DateTime.add(now, n * 60, :second),
+            updated_at: DateTime.add(now, n * 60, :second)
+          }
+        end
+
+      EmailProvider.Repo.insert_all(EmailProvider.Mail.Message, rows)
+
+      %{conn: sign_in(conn, user), user: user, domain: domain}
+    end
+
+    test "the first page holds 25 of 30 and offers the rest", %{conn: conn} do
+      body = conn |> get("/messages") |> html_response(200)
+
+      assert body =~ "30 messages"
+      assert body =~ "page 1 of 2"
+      assert body =~ "Older"
+      assert body =~ "?box=inbox&amp;page=2"
+    end
+
+    test "the second page holds the remainder", %{conn: conn} do
+      first = conn |> get("/messages") |> html_response(200)
+      second = conn |> get("/messages?page=2") |> html_response(200)
+
+      # 30 messages, newest first: the oldest five are the ones page one cannot
+      # hold, and they must not also appear on page one.
+      assert second =~ "Message number 5"
+      refute first =~ "Message number 5<"
+      assert second =~ "page 2 of 2"
+    end
+
+    test "a page past the end lands on the last one rather than empty", %{conn: conn} do
+      body = conn |> get("/messages?page=99") |> html_response(200)
+
+      assert body =~ "page 2 of 2"
+      assert body =~ "Message number 1<"
+    end
+
+    test "a page that is not a number is the first page", %{conn: conn} do
+      assert conn |> get("/messages?page=drop+table") |> html_response(200) =~ "page 1 of 2"
+    end
+
+    test "paging keeps the box and the search term", %{conn: conn} do
+      body = conn |> get("/messages?box=all&q=Message+number+1") |> html_response(200)
+
+      assert body =~ "box=all"
+      assert body =~ "q=Message+number+1"
+    end
+
+    test "one page of results shows no pager", %{conn: conn, domain: domain} do
+      body = conn |> get("/messages?q=number 7") |> html_response(200)
+
+      assert body =~ "Message number 7"
+      refute body =~ "Older"
+      assert domain
     end
   end
 end
