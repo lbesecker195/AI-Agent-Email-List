@@ -405,12 +405,8 @@ defmodule EmailProviderWeb.MCP.Tools do
       else
         {:ok,
          Enum.map_join(messages, "\n", fn message ->
-           correspondent =
-             if message.direction == "outbound",
-               do: Enum.join(message.recipients, ", "),
-               else: message.sender
-
-           "#{message.direction}  #{message.status}  #{correspondent}  #{message.subject}"
+           "#{message.direction}  #{message.status}  #{Mail.correspondent(message)}  " <>
+             "#{message.subject}"
          end)}
       end
     end

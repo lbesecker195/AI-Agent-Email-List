@@ -336,6 +336,29 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       assert body =~ "someone@elsewhere.test"
     end
 
+    test "shows a bounce, with nobody filled in to reply to", %{user: user, domain: domain} do
+      raw = bounce_for(domain)
+      parsed = EmailProvider.Delivery.Inbound.parse(raw)
+
+      {:ok, message} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "",
+          recipients: ["inbox@#{domain.name}"],
+          subject: parsed.subject,
+          text: parsed.text,
+          headers: parsed.headers,
+          raw: parsed.raw
+        })
+
+      body = build_conn() |> sign_in(user) |> get("/messages/#{message.id}") |> html_response(200)
+
+      assert body =~ "mailer-daemon@elsewhere.test"
+      assert body =~ "was not delivered to nobody@elsewhere.test"
+
+      assert [reply_to] = Regex.run(~r/<input id="reply-to"[^>]*>/, body)
+      refute reply_to =~ "value="
+    end
+
     test "renders an HTML body inside a sandbox rather than executing it", %{
       conn: conn,
       user: user,
@@ -1081,6 +1104,26 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
 
       assert body =~ "From Alice"
       refute body =~ "From Bob"
+    end
+
+    test "a bounce is listed, and found, under the name it gives itself", %{
+      conn: conn,
+      domain: domain
+    } do
+      inbound(domain, %{
+        sender: "",
+        subject: "Undeliverable",
+        headers: %{"from" => "Mail Delivery Subsystem <mailer-daemon@elsewhere.test>"}
+      })
+
+      inbound(domain, %{subject: "An ordinary message"})
+
+      assert conn |> get("/messages") |> html_response(200) =~ "mailer-daemon@elsewhere.test"
+
+      body = conn |> get("/messages?q=mailer-daemon") |> html_response(200)
+
+      assert body =~ "Undeliverable"
+      refute body =~ "An ordinary message"
     end
 
     test "searches the subject", %{conn: conn, domain: domain} do

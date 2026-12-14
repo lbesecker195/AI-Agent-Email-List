@@ -153,6 +153,21 @@ defmodule EmailProvider.SMTP.ServerTest do
       assert message.folder == "inbox"
     end
 
+    test "stores a bounce, which has no envelope sender", %{state: state, domain: domain} do
+      {:ok, state} = Server.handle_MAIL("", state)
+
+      assert {:ok, response, _state} =
+               Server.handle_DATA("", ["inbox@#{domain.name}"], bounce_for(domain), state)
+
+      assert response =~ "250 2.0.0 accepted"
+
+      assert [message] = Mail.list_messages(domain, direction: "inbound")
+      assert message.sender == ""
+      assert message.subject == "Delivery Status Notification (Failure)"
+      assert message.body_text =~ "was not delivered to nobody@elsewhere.test"
+      assert message.mime_raw =~ "Status: 5.1.1"
+    end
+
     test "splits a message addressed to two hosted domains into two", %{state: state, user: user} do
       first = domain_fixture(user)
       second = domain_fixture(user)
@@ -274,6 +289,47 @@ defmodule EmailProvider.SMTP.ServerTest do
 
       assert [message] = Mail.list_messages(domain, direction: "inbound")
       assert message.subject == "Delivered over TCP"
+    end
+
+    test "a bounce delivered by an SMTP client is stored and answered by nothing", %{user: user} do
+      Ecto.Adapters.SQL.Sandbox.mode(Repo, {:shared, self()})
+      domain = domain_fixture(user)
+
+      port = 20_000 + :rand.uniform(9_000)
+      ref = :"smtp_bounce_test_#{System.unique_integer([:positive])}"
+
+      {:ok, _pid} =
+        :gen_smtp_server.start(ref, Server,
+          domain: ~c"mx.test.local",
+          address: {127, 0, 0, 1},
+          port: port,
+          protocol: :tcp,
+          sessionoptions: [callbackoptions: [submission: false]]
+        )
+
+      on_exit(fn ->
+        Ecto.Adapters.SQL.Sandbox.mode(Repo, :manual)
+        :gen_smtp_server.stop(ref)
+      end)
+
+      # "<>" goes on the wire as it is: MAIL FROM:<>
+      result =
+        :gen_smtp_client.send_blocking(
+          {~c"<>", [~c"inbox@#{domain.name}"], bounce_for(domain)},
+          relay: ~c"127.0.0.1",
+          port: port,
+          tls: :never,
+          hostname: ~c"client.test"
+        )
+
+      # A receipt. Anything else has the other server keep the bounce and
+      # offer it again until it gives up.
+      assert is_binary(result), "expected a receipt, got #{inspect(result)}"
+
+      # Nothing went back out, so two servers cannot answer each other forever.
+      assert [message] = Mail.list_messages(domain)
+      assert message.direction == "inbound"
+      assert message.sender == ""
     end
 
     test "a relay attempt over a real socket is refused", %{user: user} do

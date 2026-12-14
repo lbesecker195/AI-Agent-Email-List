@@ -85,4 +85,48 @@ defmodule EmailProvider.Fixtures do
       overrides
     )
   end
+
+  @doc """
+  A bounce as another mail server sends one: a delivery status report in three
+  parts (an explanation, the machine-readable status, the original's headers),
+  from a postmaster address that appears only in the `From` header. The
+  envelope sender is empty, and is passed separately by whoever delivers this.
+  """
+  def bounce_for(domain) do
+    """
+    From: Mail Delivery Subsystem <mailer-daemon@elsewhere.test>\r
+    To: inbox@#{domain.name}\r
+    Subject: Delivery Status Notification (Failure)\r
+    Message-ID: <bounce-1@elsewhere.test>\r
+    In-Reply-To: <original-1@#{domain.name}>\r
+    Auto-Submitted: auto-replied\r
+    MIME-Version: 1.0\r
+    Content-Type: multipart/report; boundary="report"; report-type=delivery-status\r
+    \r
+    --report\r
+    Content-Type: text/plain; charset=utf-8\r
+    \r
+    Your message was not delivered to nobody@elsewhere.test.\r
+    \r
+    --report\r
+    Content-Type: message/delivery-status\r
+    \r
+    Reporting-MTA: dns; mx.elsewhere.test\r
+    \r
+    Final-Recipient: rfc822; nobody@elsewhere.test\r
+    Action: failed\r
+    Status: 5.1.1\r
+    \r
+    --report\r
+    Content-Type: message/rfc822\r
+    \r
+    From: inbox@#{domain.name}\r
+    To: nobody@elsewhere.test\r
+    Subject: Hello\r
+    Message-ID: <original-1@#{domain.name}>\r
+    \r
+    The message that could not be delivered.\r
+    --report--\r
+    """
+  end
 end

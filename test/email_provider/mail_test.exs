@@ -530,6 +530,39 @@ defmodule EmailProvider.MailTest do
     end
   end
 
+  describe "the sender" do
+    test "may be empty on received mail only", %{domain: domain} do
+      attrs = %{domain_id: domain.id, storage_key: "k", sender: ""}
+
+      received = Message.changeset(%Message{}, Map.put(attrs, :direction, "inbound"))
+      assert received.valid?
+      assert Ecto.Changeset.get_field(received, :sender) == ""
+
+      sent = Message.changeset(%Message{}, Map.put(attrs, :direction, "outbound"))
+      assert %{sender: ["can't be blank"]} = errors_on(sent)
+    end
+
+    test "has to be given on received mail, even when it is empty", %{domain: domain} do
+      # "Nobody sent this" and "we lost track of who sent this" are different
+      # things, and only the first is a message worth storing.
+      missing =
+        Message.changeset(%Message{}, %{
+          domain_id: domain.id,
+          storage_key: "k",
+          direction: "inbound"
+        })
+
+      assert %{sender: ["can't be blank"]} = errors_on(missing)
+    end
+
+    test "can stay empty when the message is changed later", %{domain: domain} do
+      bounce = inbound(domain, %{sender: ""})
+
+      assert {:ok, moved} = bounce |> Message.changeset(%{folder: "spam"}) |> Repo.update()
+      assert moved.sender == ""
+    end
+  end
+
   defp inbound(domain, attrs \\ %{}) do
     {:ok, message} =
       Mail.receive_message(
@@ -579,6 +612,30 @@ defmodule EmailProvider.MailTest do
       # Reached the domain without naming one of its addresses: a Bcc, a forward.
       blind = inbound(domain, %{recipients: ["someone@elsewhere.test"]})
       assert Mail.reply_draft(loaded(user, blind))["from"] == nil
+    end
+
+    test "leave the recipient blank when there is no return address", %{
+      user: user,
+      domain: domain
+    } do
+      # A bounce or an automatic reply. Answering one by default is how two
+      # machines end up writing to each other, Reply-To or not.
+      bounce =
+        inbound(domain, %{
+          sender: "",
+          headers: %{
+            "from" => "Mail Delivery Subsystem <mailer-daemon@partner.test>",
+            "reply-to" => "postmaster@partner.test"
+          }
+        })
+
+      draft = Mail.reply_draft(loaded(user, bounce))
+
+      assert draft["to"] == nil
+      assert draft["text"] =~ "mailer-daemon@partner.test> wrote:"
+
+      assert {:error, :bad_request, _details} =
+               Mail.send_reply(user, loaded(user, bounce), %{draft | "to" => ""})
     end
 
     test "follow up outbound mail to the same people, without stacking Re:",

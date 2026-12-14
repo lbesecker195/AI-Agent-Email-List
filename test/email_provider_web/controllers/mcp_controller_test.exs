@@ -165,6 +165,28 @@ defmodule EmailProviderWeb.MCPControllerTest do
       assert text =~ "get_delivery_events"
     end
 
+    test "a bounce is listed with whoever it says it is from", %{
+      conn: conn,
+      key: key,
+      domain: domain
+    } do
+      for headers <- [%{"from" => "mailer-daemon@elsewhere.test"}, %{}] do
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "",
+          recipients: ["me@#{domain.name}"],
+          subject: "Undeliverable",
+          text: "Your message was not delivered.",
+          headers: headers
+        })
+      end
+
+      {error?, text} = call_tool(conn, "list_messages", %{"domain" => domain.name}, key)
+
+      refute error?
+      assert text =~ "inbound  received  mailer-daemon@elsewhere.test  Undeliverable"
+      assert text =~ "inbound  received  (no sender)  Undeliverable"
+    end
+
     test "test mode spends no allowance", %{conn: conn, key: key, domain: domain} do
       call_tool(
         conn,
