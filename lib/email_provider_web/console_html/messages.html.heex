@@ -1,27 +1,62 @@
 <.layout title="Messages" flash={@flash} current_user={@current_user} active={:messages}>
   <h1>Messages</h1>
-  <p class="lede">The last {length(@messages)} messages across your domains.</p>
 
-  <div :if={@messages == []} class="card">
-    <p style="margin:0">Nothing yet. <a href="/send">Send one</a>.</p>
-  </div>
+  <form action="/messages" method="get" class="searchbar">
+    <input type="hidden" name="box" value={@box} />
+    <label for="q" class="visually-hidden">Search</label>
+    <input
+      id="q"
+      name="q"
+      type="search"
+      value={@query}
+      placeholder="Search address, subject or body"
+    />
+    <button type="submit" class="secondary">Search</button>
+    <a :if={@query != ""} class="button secondary" href={box_url(@box, "")}>Clear</a>
+  </form>
 
-  <div :if={@messages != []} class="scroll">
+  <%!--
+    Tabs keep the box in the URL, so a filtered view can be linked, reloaded
+    and gone back to. The search term rides along with the tab for the same
+    reason: switching box should not silently drop what you typed.
+  --%>
+  <nav class="tabs" aria-label="Which mail">
+    <a href={box_url("inbox", @query)} aria-current={@box == "inbox" && "page"}>Inbox</a>
+    <a href={box_url("sent", @query)} aria-current={@box == "sent" && "page"}>Sent</a>
+    <a href={box_url("all", @query)} aria-current={@box == "all" && "page"}>All</a>
+  </nav>
+
+
+  <p class="lede">
+    <span :if={@page.total == 0 && @query != ""}>
+      Nothing matches <strong>{@query}</strong>{box_suffix(@box)}.
+    </span>
+    <span :if={@page.total == 0 && @query == ""}>
+      Nothing here yet. <a href="/send">Send one</a>.
+    </span>
+    <span :if={@page.total > 0}>
+      {@page.total} {if @page.total == 1, do: "message", else: "messages"}<span :if={
+        @query != ""
+      }> matching <strong>{@query}</strong></span>{box_suffix(@box)}<span :if={@page.pages > 1}>, page {@page.page} of {@page.pages}</span>.
+    </span>
+  </p>
+
+  <div :if={@page.messages != []} class="scroll">
     <table>
       <tr>
         <th>When</th>
-        <th>Direction</th>
+        <th :if={@box == "all"}>Direction</th>
         <th>Correspondent</th>
         <th>Subject</th>
         <th>Status</th>
       </tr>
-      <tr :for={message <- @messages}>
+      <tr :for={message <- @page.messages}>
         <td class="hint">
           <a href={"/messages/#{message.id}"}>
             {Calendar.strftime(message.inserted_at, "%d %b %H:%M")}
           </a>
         </td>
-        <td>{message.direction}</td>
+        <td :if={@box == "all"}>{message.direction}</td>
         <td class="mono">
           {if message.direction == "outbound",
             do: Enum.join(message.recipients, ", "),
@@ -39,4 +74,27 @@
       </tr>
     </table>
   </div>
+
+  <%!--
+    Newer and older rather than numbered pages: the list is in time order, and
+    that is how a person moves through mail. The ends are rendered as plain
+    text, not dead links, so there is nothing to click that does nothing.
+  --%>
+  <nav :if={@page.pages > 1} class="pager" aria-label="Pages">
+    <a :if={@page.page > 1} class="button secondary" href={page_url(@box, @query, @page.page - 1)}>
+      ← Newer
+    </a>
+    <span :if={@page.page == 1} class="hint">← Newer</span>
+
+    <span class="hint">Page {@page.page} of {@page.pages}</span>
+
+    <a
+      :if={@page.page < @page.pages}
+      class="button secondary"
+      href={page_url(@box, @query, @page.page + 1)}
+    >
+      Older →
+    </a>
+    <span :if={@page.page == @page.pages} class="hint">Older →</span>
+  </nav>
 </.layout>

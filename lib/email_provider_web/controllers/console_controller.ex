@@ -220,16 +220,46 @@ defmodule EmailProviderWeb.ConsoleController do
 
   # -- messages ------------------------------------------------------------
 
-  def messages(conn, _params) do
-    messages =
-      conn.assigns.current_user
-      |> Domains.list_domains()
-      |> Enum.flat_map(&Mail.list_messages(&1, limit: 25))
-      |> Enum.sort_by(& &1.inserted_at, {:desc, DateTime})
-      |> Enum.take(50)
+  @doc """
+  GET /messages
 
-    render(conn, :messages, messages: messages)
+  The inbox, which is received mail unless asked otherwise. Mail you sent is
+  a tab away: showing both at once meant a reply you were looking for sat
+  among your own sends, and most of what a person comes here for is something
+  somebody else sent them.
+  """
+  def messages(conn, params) do
+    box = box(params["box"])
+    query = params["q"] || ""
+
+    page =
+      Mail.search_messages(conn.assigns.current_user,
+        direction: direction_for(box),
+        query: query,
+        page: page_number(params["page"])
+      )
+
+    render(conn, :messages, page: page, box: box, query: query)
   end
+
+  defp box("sent"), do: "sent"
+  defp box("all"), do: "all"
+  defp box(_other), do: "inbox"
+
+  defp direction_for("inbox"), do: "inbound"
+  defp direction_for("sent"), do: "outbound"
+  defp direction_for(_all), do: nil
+
+  # Out of a URL, so it may be anything at all. A page that is not a number is
+  # the first page rather than an error: nobody is helped by a 400 here.
+  defp page_number(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {page, ""} when page > 0 -> page
+      _ -> 1
+    end
+  end
+
+  defp page_number(_value), do: 1
 
   def message(conn, %{"id" => id}) do
     case Mail.get_user_message(conn.assigns.current_user, id) do

@@ -384,3 +384,75 @@ th.num {
   color: var(--ink);
   text-decoration: underline;
 }
+
+/* -- the inbox: boxes, search, pages ------------------------------------- */
+
+.tabs {
+  display: flex;
+  gap: 1.25rem;
+  border-bottom: 1px solid var(--hairline);
+  margin: 0 0 1rem;
+}
+
+.tabs a {
+  padding: 0 0 0.5rem;
+  font-size: 0.9375rem;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.tabs a:hover {
+  color: var(--ink);
+}
+
+/* The current box is marked with aria-current, so the style follows the
+   thing a screen reader is already told rather than a second class that
+   could disagree with it. */
+.tabs a[aria-current="page"] {
+  color: var(--ink);
+  font-weight: 600;
+  border-bottom-color: var(--emerald);
+}
+
+.searchbar {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin: 0 0 1rem;
+}
+
+.searchbar input[type="search"] {
+  flex: 1;
+  margin: 0;
+}
+
+.searchbar button,
+.searchbar .button {
+  flex: none;
+  margin: 0;
+}
+
+.pager {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  justify-content: space-between;
+  margin: 1rem 0 0;
+}
+
+/* Present for a screen reader, absent on screen: the search field needs a
+   label, and "Search" above a box with a placeholder saying the same thing
+   is noise for everyone who can see it. */
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

@@ -1071,6 +1071,95 @@ defmodule EmailProvider.Mail do
     |> Repo.all()
   end
 
+  @default_per_page 25
+
+  @doc """
+  A page of this account's mail, filtered and searched.
+
+  One query across every domain the account owns rather than a query per
+  domain: the old inbox read 25 rows from each domain, sorted them in Elixir
+  and kept 50, which meant a busy domain could hide a quiet one's mail
+  entirely and no amount of scrolling would reach it.
+
+  Options:
+
+    * `:direction` — `"inbound"`, `"outbound"`, or `nil` for both
+    * `:query` — matched against the addresses, the subject and the body
+    * `:page` — 1-based; a page past the end lands on the last one
+    * `:per_page` — defaults to #{@default_per_page}
+
+  Returns the rows with the figures a pager needs, because the page cannot
+  work out `pages` from a list it has already been given.
+  """
+  @spec search_messages(User.t(), keyword()) :: %{
+          messages: [Message.t()],
+          total: non_neg_integer(),
+          page: pos_integer(),
+          pages: pos_integer(),
+          per_page: pos_integer()
+        }
+  def search_messages(%User{id: user_id}, opts \\ []) do
+    per_page = opts |> Keyword.get(:per_page, @default_per_page) |> max(1)
+    requested = opts |> Keyword.get(:page, 1) |> max(1)
+
+    base =
+      from(m in Message, where: m.user_id == ^user_id)
+      |> by_direction(Keyword.get(opts, :direction))
+      |> matching(Keyword.get(opts, :query))
+
+    total = Repo.aggregate(base, :count, :id)
+    pages = max(div(total + per_page - 1, per_page), 1)
+    page = min(requested, pages)
+
+    messages =
+      base
+      # inserted_at alone is not a total order: two messages accepted in the
+      # same microsecond could swap places between pages and a row would be
+      # seen twice or not at all.
+      |> order_by([m], desc: m.inserted_at, desc: m.id)
+      |> limit(^per_page)
+      |> offset(^((page - 1) * per_page))
+      |> preload(:domain)
+      |> Repo.all()
+
+    %{messages: messages, total: total, page: page, pages: pages, per_page: per_page}
+  end
+
+  defp by_direction(query, direction) when direction in ["inbound", "outbound"],
+    do: from(m in query, where: m.direction == ^direction)
+
+  defp by_direction(query, _direction), do: query
+
+  # Searched across what a person would recognise a message by: who it was
+  # with, what it was called, what it said. Recipients and cc are arrays, so
+  # they are flattened to a string for the comparison rather than unnested,
+  # which would multiply the rows being counted.
+  defp matching(query, term) when is_binary(term) do
+    case String.trim(term) do
+      "" ->
+        query
+
+      trimmed ->
+        pattern = "%" <> escape_like(trimmed) <> "%"
+
+        from(m in query,
+          where:
+            ilike(m.subject, ^pattern) or
+              ilike(m.sender, ^pattern) or
+              ilike(m.body_text, ^pattern) or
+              ilike(m.body_html, ^pattern) or
+              ilike(fragment("array_to_string(?, ' ')", m.recipients), ^pattern) or
+              ilike(fragment("array_to_string(?, ' ')", m.cc), ^pattern)
+        )
+    end
+  end
+
+  defp matching(query, _term), do: query
+
+  # % and _ are wildcards to LIKE. Someone searching for a literal underscore
+  # in an address means the character, not "any character".
+  defp escape_like(term), do: String.replace(term, ~r/[\\%_]/, "\\\\\\0")
+
   @doc "Crude tag-stripper, used only to give the screener readable text."
   def strip_html(nil), do: nil
 
