@@ -48,8 +48,7 @@ defmodule EmailProviderWeb.Endpoint do
   plug Plug.Parsers,
     parsers: [
       :urlencoded,
-      {:multipart,
-       length: 34_000_000, multipart_to_params: {EmailProviderWeb.Multipart, :to_params, []}},
+      {:multipart, length: 34_000_000, multipart_to_params: EmailProviderWeb.Multipart},
       :json
     ],
     pass: ["*/*"],
