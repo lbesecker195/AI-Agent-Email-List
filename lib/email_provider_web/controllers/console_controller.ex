@@ -9,6 +9,7 @@ defmodule EmailProviderWeb.ConsoleController do
   use EmailProviderWeb, :controller
 
   alias EmailProvider.{Accounts, Domains, Mail, Warmup}
+  alias EmailProvider.Domains.Mailbox
   alias EmailProvider.Mail.Attachments
   alias EmailProviderWeb.Plugs.BrowserAuth
 
@@ -57,11 +58,15 @@ defmodule EmailProviderWeb.ConsoleController do
         conn |> put_flash(:error, "No such domain.") |> redirect(to: "/domains")
 
       domain ->
+        mailboxes = Domains.list_mailboxes(domain)
+
         render(conn, :domain,
           domain: domain,
           records: Domains.dns_records(domain),
           warmup: Warmup.status(domain),
-          engagement: Mail.engagement(domain)
+          engagement: Mail.engagement(domain),
+          mailboxes: mailboxes,
+          totals: Mail.mailbox_totals(conn.assigns.current_user, domain, mailboxes)
         )
     end
   end
@@ -99,6 +104,66 @@ defmodule EmailProviderWeb.ConsoleController do
             |> redirect(to: "/domains/#{name}")
         end
     end
+  end
+
+  @doc """
+  POST /domains/:name/mailboxes
+
+  Declares an address on a domain. Nothing is moved and no mail is touched:
+  the mailbox is a name for a slice of mail that is matched when it is read,
+  so an address declared today also collects what arrived last week.
+  """
+  def create_mailbox(conn, %{"name" => name} = params) do
+    case Domains.get_user_domain(conn.assigns.current_user, name) do
+      nil ->
+        conn |> put_flash(:error, "No such domain.") |> redirect(to: "/domains")
+
+      domain ->
+        case Domains.create_mailbox(domain, %{"local_part" => params["local_part"] || ""}) do
+          {:ok, mailbox} ->
+            conn
+            |> put_flash(:info, "#{Mailbox.address(mailbox, domain)} is now a mailbox.")
+            |> redirect(to: "/domains/#{name}")
+
+          {:error, changeset} ->
+            conn
+            |> put_flash(:error, "That mailbox #{mailbox_error(changeset)}")
+            |> redirect(to: "/domains/#{name}")
+        end
+    end
+  end
+
+  @doc """
+  POST /domains/:name/mailboxes/:id/remove
+
+  Stops listing an address separately. The mail itself stays exactly where it
+  was and reappears under what no mailbox claims.
+  """
+  def remove_mailbox(conn, %{"name" => name, "id" => id}) do
+    case Domains.delete_mailbox(conn.assigns.current_user, id) do
+      {:ok, mailbox} ->
+        conn
+        |> put_flash(
+          :info,
+          "#{mailbox.local_part}@#{name} is no longer a mailbox. Its mail is untouched."
+        )
+        |> redirect(to: "/domains/#{name}")
+
+      {:error, _reason} ->
+        conn
+        |> put_flash(:error, "No such mailbox.")
+        |> redirect(to: "/domains/#{name}")
+    end
+  end
+
+  # The changeset carries the sentence; this only picks the first one so the
+  # flash reads as a sentence rather than a dump of a struct.
+  defp mailbox_error(changeset) do
+    changeset
+    |> Ecto.Changeset.traverse_errors(fn {message, _opts} -> message end)
+    |> Enum.flat_map(fn {_field, messages} -> messages end)
+    |> List.first()
+    |> Kernel.||("could not be saved.")
   end
 
   defp tracking_message(%{tracking_opens: false, tracking_clicks: false}),
@@ -229,17 +294,64 @@ defmodule EmailProviderWeb.ConsoleController do
   somebody else sent them.
   """
   def messages(conn, params) do
+    user = conn.assigns.current_user
     box = box(params["box"])
     query = params["q"] || ""
+    selected = params["mailbox"] || ""
+    {scope, chosen} = mailbox_scope(user, selected)
 
     page =
-      Mail.search_messages(conn.assigns.current_user,
+      Mail.search_messages(user,
         direction: direction_for(box),
+        scope: scope,
         query: query,
         page: page_number(params["page"])
       )
 
-    render(conn, :messages, page: page, box: box, query: query)
+    render(conn, :messages,
+      page: page,
+      box: box,
+      query: query,
+      mailbox: selected,
+      chosen: chosen,
+      choices: Domains.list_mailboxes_by_domain(user)
+    )
+  end
+
+  # The picker's value says which mailbox is being read:
+  #
+  #   ""                  everything the account can see
+  #   "<uuid>"            one declared address
+  #   "domain:<uuid>"     a whole domain
+  #   "unclaimed:<uuid>"  a domain's mail that no mailbox of its own claims
+  #
+  # Each is looked up against this account, so a value typed into the URL by
+  # hand reaches nothing that isn't already theirs, and anything unrecognised
+  # falls back to everything rather than to an error page.
+  defp mailbox_scope(user, "domain:" <> id) do
+    case Domains.get_user_domain_by_id(user, id) do
+      nil -> {nil, nil}
+      domain -> {{:domain, domain.id}, {:domain, domain}}
+    end
+  end
+
+  defp mailbox_scope(user, "unclaimed:" <> id) do
+    case Domains.get_user_domain_by_id(user, id) do
+      nil ->
+        {nil, nil}
+
+      domain ->
+        {{:unclaimed, domain.id, Domains.mailbox_addresses(domain)}, {:unclaimed, domain}}
+    end
+  end
+
+  defp mailbox_scope(_user, ""), do: {nil, nil}
+
+  defp mailbox_scope(user, id) do
+    case Domains.get_user_mailbox(user, id) do
+      nil -> {nil, nil}
+      mailbox -> {{:address, Mailbox.address(mailbox)}, {:mailbox, mailbox}}
+    end
   end
 
   defp box("sent"), do: "sent"

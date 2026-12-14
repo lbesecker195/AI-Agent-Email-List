@@ -1238,4 +1238,201 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       assert domain
     end
   end
+
+  describe "mailboxes" do
+    setup %{conn: conn} do
+      user = user_fixture()
+      domain = domain_fixture(user)
+      %{conn: sign_in(conn, user), user: user, domain: domain}
+    end
+
+    defp to_address(domain, address, subject) do
+      {:ok, message} =
+        EmailProvider.Mail.receive_message(domain, %{
+          sender: "outsider@elsewhere.test",
+          recipients: [address],
+          subject: subject,
+          text: "Body."
+        })
+
+      message
+    end
+
+    test "an address can be declared and shows on the domain page", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      posted = post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "sales"})
+      assert redirected_to(posted) == "/domains/#{domain.name}"
+
+      body =
+        build_conn() |> sign_in(user) |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "sales@#{domain.name}"
+    end
+
+    test "a declared address is stored in lower case", %{conn: conn, user: user, domain: domain} do
+      post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "SaLeS"})
+
+      assert [mailbox] = EmailProvider.Domains.list_mailboxes(domain)
+      assert mailbox.local_part == "sales"
+      assert user
+    end
+
+    test "the same address twice is refused", %{conn: conn, domain: domain} do
+      post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "sales"})
+      post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "SALES"})
+
+      assert [_only_one] = EmailProvider.Domains.list_mailboxes(domain)
+    end
+
+    test "an address that is not one is refused", %{conn: conn, domain: domain} do
+      conn = post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "not a mailbox!"})
+
+      assert redirected_to(conn) == "/domains/#{domain.name}"
+      assert EmailProvider.Domains.list_mailboxes(domain) == []
+    end
+
+    test "a mailbox lists the mail addressed to it, whatever case it was sent in", %{
+      conn: conn,
+      domain: domain
+    } do
+      post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "sales"})
+      [mailbox] = EmailProvider.Domains.list_mailboxes(domain)
+
+      to_address(domain, "sales@#{domain.name}", "For sales")
+      to_address(domain, "SALES@#{String.upcase(domain.name)}", "Also for sales")
+      to_address(domain, "support@#{domain.name}", "For support")
+
+      body = conn |> get("/messages?mailbox=#{mailbox.id}") |> html_response(200)
+
+      assert body =~ "For sales"
+      assert body =~ "Also for sales"
+      refute body =~ "For support"
+    end
+
+    test "a mailbox declared today finds mail that arrived before it", %{
+      conn: conn,
+      domain: domain
+    } do
+      to_address(domain, "sales@#{domain.name}", "Arrived first")
+
+      post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "sales"})
+      [mailbox] = EmailProvider.Domains.list_mailboxes(domain)
+
+      assert conn |> get("/messages?mailbox=#{mailbox.id}") |> html_response(200) =~
+               "Arrived first"
+    end
+
+    test "mail no mailbox claims is still reachable", %{conn: conn, domain: domain} do
+      post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "sales"})
+
+      to_address(domain, "sales@#{domain.name}", "Claimed")
+      to_address(domain, "stray@#{domain.name}", "Unclaimed")
+
+      body = conn |> get("/messages?mailbox=unclaimed:#{domain.id}") |> html_response(200)
+
+      assert body =~ "Unclaimed"
+      refute body =~ "Claimed"
+    end
+
+    test "a whole domain can be read at once", %{conn: conn, user: user, domain: domain} do
+      other = domain_fixture(user)
+
+      to_address(domain, "anyone@#{domain.name}", "On this domain")
+      to_address(other, "anyone@#{other.name}", "On the other domain")
+
+      body = conn |> get("/messages?mailbox=domain:#{domain.id}") |> html_response(200)
+
+      assert body =~ "On this domain"
+      refute body =~ "On the other domain"
+    end
+
+    test "the owner sees every mailbox at once by default", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      other = domain_fixture(user)
+
+      to_address(domain, "sales@#{domain.name}", "One domain")
+      to_address(other, "sales@#{other.name}", "Another domain")
+
+      body = conn |> get("/messages") |> html_response(200)
+
+      assert body =~ "One domain"
+      assert body =~ "Another domain"
+    end
+
+    test "removing a mailbox leaves its mail where it was", %{conn: conn, domain: domain} do
+      post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "sales"})
+      [mailbox] = EmailProvider.Domains.list_mailboxes(domain)
+      to_address(domain, "sales@#{domain.name}", "Still here")
+
+      post(conn, "/domains/#{domain.name}/mailboxes/#{mailbox.id}/remove")
+
+      assert EmailProvider.Domains.list_mailboxes(domain) == []
+      assert conn |> get("/messages") |> html_response(200) =~ "Still here"
+
+      assert conn |> get("/messages?mailbox=unclaimed:#{domain.id}") |> html_response(200) =~
+               "Still here"
+    end
+
+    test "another account's mailbox is not readable", %{conn: conn, domain: domain} do
+      stranger = user_fixture()
+      stranger_domain = domain_fixture(stranger)
+
+      {:ok, theirs} =
+        EmailProvider.Domains.create_mailbox(stranger_domain, %{"local_part" => "sales"})
+
+      to_address(stranger_domain, "sales@#{stranger_domain.name}", "Not yours")
+      to_address(domain, "sales@#{domain.name}", "Yours")
+
+      # Falls back to everything this account can see, which is its own mail.
+      body = conn |> get("/messages?mailbox=#{theirs.id}") |> html_response(200)
+
+      refute body =~ "Not yours"
+      assert body =~ "Yours"
+    end
+
+    test "another account's mailbox cannot be removed", %{conn: conn, domain: domain} do
+      stranger = user_fixture()
+      stranger_domain = domain_fixture(stranger)
+
+      {:ok, theirs} =
+        EmailProvider.Domains.create_mailbox(stranger_domain, %{"local_part" => "sales"})
+
+      post(conn, "/domains/#{domain.name}/mailboxes/#{theirs.id}/remove")
+
+      assert EmailProvider.Domains.list_mailboxes(stranger_domain) != []
+    end
+
+    test "a mailbox id that is not a uuid is not an error", %{conn: conn} do
+      assert conn |> get("/messages?mailbox=nonsense") |> html_response(200) =~ "Messages"
+    end
+
+    test "searching inside a mailbox searches only that mailbox", %{conn: conn, domain: domain} do
+      post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "sales"})
+      [mailbox] = EmailProvider.Domains.list_mailboxes(domain)
+
+      to_address(domain, "sales@#{domain.name}", "Invoice for sales")
+      to_address(domain, "support@#{domain.name}", "Invoice for support")
+
+      body = conn |> get("/messages?mailbox=#{mailbox.id}&q=invoice") |> html_response(200)
+
+      assert body =~ "Invoice for sales"
+      refute body =~ "Invoice for support"
+    end
+
+    test "the mailbox survives a change of box and of page", %{conn: conn, domain: domain} do
+      post(conn, "/domains/#{domain.name}/mailboxes", %{"local_part" => "sales"})
+      [mailbox] = EmailProvider.Domains.list_mailboxes(domain)
+
+      body = conn |> get("/messages?mailbox=#{mailbox.id}") |> html_response(200)
+
+      assert body =~ "mailbox=#{mailbox.id}"
+      assert body =~ "box=sent&amp;mailbox=#{mailbox.id}"
+    end
+  end
 end

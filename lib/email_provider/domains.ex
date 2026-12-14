@@ -15,6 +15,7 @@ defmodule EmailProvider.Domains do
   alias EmailProvider.Repo
   alias EmailProvider.Accounts.User
   alias EmailProvider.Domains.Domain
+  alias EmailProvider.Domains.Mailbox
 
   @dns_timeout 4_000
 
@@ -324,6 +325,96 @@ defmodule EmailProvider.Domains do
   @doc "True when this domain is allowed to send right now."
   def sendable?(%Domain{state: "active"}), do: true
   def sendable?(%Domain{}), do: false
+
+  ## Mailboxes
+
+  @doc """
+  A domain of this user's, by id.
+
+  By id rather than by name because the mailbox picker carries ids, and a
+  CastError on a value typed into a URL should read as "not found" rather
+  than as a crash.
+  """
+  def get_user_domain_by_id(%User{id: uid}, id) when is_binary(id) do
+    Repo.one(from d in Domain, where: d.id == ^id and d.user_id == ^uid)
+  rescue
+    Ecto.Query.CastError -> nil
+  end
+
+  def get_user_domain_by_id(_user, _id), do: nil
+
+  @doc "The addresses declared on a domain, in the order they read best."
+  def list_mailboxes(%Domain{id: id}) do
+    Repo.all(from m in Mailbox, where: m.domain_id == ^id, order_by: [asc: m.local_part])
+  end
+
+  @doc """
+  Every mailbox this account has declared, grouped under its domain.
+
+  Built for the picker on the messages page, which needs the domains in the
+  same breath as their mailboxes, and must not show another account's.
+  """
+  def list_mailboxes_by_domain(%User{} = user) do
+    domains = list_domains(user)
+    ids = Enum.map(domains, & &1.id)
+
+    grouped =
+      from(m in Mailbox, where: m.domain_id in ^ids, order_by: [asc: m.local_part])
+      |> Repo.all()
+      |> Enum.group_by(& &1.domain_id)
+
+    Enum.map(domains, fn domain -> {domain, Map.get(grouped, domain.id, [])} end)
+  end
+
+  @doc "Declares an address on a domain."
+  def create_mailbox(%Domain{} = domain, attrs) do
+    %Mailbox{domain_id: domain.id}
+    |> Mailbox.changeset(attrs)
+    |> Repo.insert()
+  end
+
+  @doc """
+  Removes a mailbox, by id, from a domain the user owns.
+
+  Mail is not touched: a mailbox is a name for a slice of mail, not a place
+  the mail is kept, so removing one leaves every message where it was and
+  only stops it being listed separately.
+  """
+  def delete_mailbox(%User{} = user, id) when is_binary(id) do
+    query =
+      from m in Mailbox,
+        join: d in Domain,
+        on: d.id == m.domain_id,
+        where: m.id == ^id and d.user_id == ^user.id,
+        preload: [domain: d]
+
+    case Repo.one(query) do
+      nil -> {:error, :not_found}
+      mailbox -> Repo.delete(mailbox)
+    end
+  rescue
+    Ecto.Query.CastError -> {:error, :not_found}
+  end
+
+  @doc "A mailbox of this user's, by id, with its domain."
+  def get_user_mailbox(%User{} = user, id) when is_binary(id) do
+    from(m in Mailbox,
+      join: d in Domain,
+      on: d.id == m.domain_id,
+      where: m.id == ^id and d.user_id == ^user.id,
+      preload: [domain: d]
+    )
+    |> Repo.one()
+  rescue
+    Ecto.Query.CastError -> nil
+  end
+
+  def get_user_mailbox(_user, _id), do: nil
+
+  @doc "The full addresses declared on a domain, lower case."
+  def mailbox_addresses(%Domain{} = domain) do
+    domain |> list_mailboxes() |> Enum.map(&Mailbox.address(&1, domain))
+  end
 
   defp config, do: Application.get_env(:email_provider, __MODULE__, [])
   def spf_host, do: Keyword.get(config(), :spf_host, "mail.example.com")

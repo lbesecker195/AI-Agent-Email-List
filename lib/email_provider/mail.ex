@@ -46,6 +46,7 @@ defmodule EmailProvider.Mail do
   alias EmailProvider.Accounts.User
   alias EmailProvider.Delivery.{Automated, Dkim, Mime, Sender}
   alias EmailProvider.Domains.Domain
+  alias EmailProvider.Domains.Mailbox
   alias EmailProvider.Mail.{Attachment, Event, Message, Params}
 
   @max_attempts 5
@@ -1071,6 +1072,30 @@ defmodule EmailProvider.Mail do
     |> Repo.all()
   end
 
+  @doc """
+  How much mail each declared mailbox on a domain holds, and how much none of
+  them accounts for.
+
+  One small query per mailbox rather than one clever one: a domain has a
+  handful of mailboxes, and a reader can see at a glance what each number
+  means. Revisit it if a domain ever has hundreds.
+  """
+  def mailbox_totals(%User{} = user, %Domain{} = domain, mailboxes) do
+    addresses = Enum.map(mailboxes, &Mailbox.address(&1, domain))
+
+    counted =
+      Map.new(Enum.zip(mailboxes, addresses), fn {mailbox, address} ->
+        {mailbox.id, search_messages(user, scope: {:address, address}, per_page: 1).total}
+      end)
+
+    %{
+      per_mailbox: counted,
+      unclaimed:
+        search_messages(user, scope: {:unclaimed, domain.id, addresses}, per_page: 1).total,
+      domain: search_messages(user, scope: {:domain, domain.id}, per_page: 1).total
+    }
+  end
+
   @default_per_page 25
 
   @doc """
@@ -1084,6 +1109,7 @@ defmodule EmailProvider.Mail do
   Options:
 
     * `:direction` — `"inbound"`, `"outbound"`, or `nil` for both
+    * `:scope` — a mailbox to look in; see `within/2`
     * `:query` — matched against the addresses, the subject and the body
     * `:page` — 1-based; a page past the end lands on the last one
     * `:per_page` — defaults to #{@default_per_page}
@@ -1105,6 +1131,7 @@ defmodule EmailProvider.Mail do
     base =
       from(m in Message, where: m.user_id == ^user_id)
       |> by_direction(Keyword.get(opts, :direction))
+      |> within(Keyword.get(opts, :scope))
       |> matching(Keyword.get(opts, :query))
 
     total = Repo.aggregate(base, :count, :id)
@@ -1124,6 +1151,56 @@ defmodule EmailProvider.Mail do
 
     %{messages: messages, total: total, page: page, pages: pages, per_page: per_page}
   end
+
+  # Which mailbox is being read.
+  #
+  #   * `{:domain, id}` — everything on one domain
+  #   * `{:address, address}` — one declared address, matched on the
+  #     recipients of mail that came in and the sender of mail that went out
+  #   * `{:unclaimed, id, addresses}` — mail on a domain that none of its
+  #     declared addresses accounts for, so that declaring mailboxes can
+  #     never make mail disappear from view
+  #
+  # Addresses are compared lower case on both sides: the local part is
+  # case-insensitive in practice, and mail arrives addressed however the
+  # sender felt like typing it.
+  defp within(query, {:domain, domain_id}),
+    do: from(m in query, where: m.domain_id == ^domain_id)
+
+  defp within(query, {:address, address}) do
+    address = String.downcase(address)
+
+    from(m in query,
+      where:
+        (m.direction == "outbound" and fragment("lower(?)", m.sender) == ^address) or
+          (m.direction == "inbound" and
+             fragment(
+               "EXISTS (SELECT 1 FROM unnest(? || ?) AS a WHERE lower(a) = ?)",
+               m.recipients,
+               m.cc,
+               ^address
+             ))
+    )
+  end
+
+  defp within(query, {:unclaimed, domain_id, addresses}) do
+    addresses = Enum.map(addresses, &String.downcase/1)
+
+    from(m in query,
+      where:
+        m.domain_id == ^domain_id and
+          ((m.direction == "outbound" and fragment("lower(?)", m.sender) not in ^addresses) or
+             (m.direction == "inbound" and
+                not fragment(
+                  "EXISTS (SELECT 1 FROM unnest(? || ?) AS a WHERE lower(a) = ANY(?))",
+                  m.recipients,
+                  m.cc,
+                  ^addresses
+                )))
+    )
+  end
+
+  defp within(query, _none), do: query
 
   defp by_direction(query, direction) when direction in ["inbound", "outbound"],
     do: from(m in query, where: m.direction == ^direction)
