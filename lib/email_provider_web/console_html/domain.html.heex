@@ -132,6 +132,61 @@
     </p>
   </form>
 
+  <h2>Mailboxes</h2>
+
+  <%!--
+    A mailbox is a name for a slice of this domain's mail, matched when the
+    mail is read. Nothing is moved when one is declared or removed, so an
+    address added today lists what arrived before it existed, and removing
+    one loses nothing.
+  --%>
+  <div class="card">
+    <table :if={@mailboxes != []}>
+      <tr>
+        <th>Address</th>
+        <th>Messages</th>
+        <th></th>
+      </tr>
+      <tr :for={mailbox <- @mailboxes}>
+        <td class="mono">
+          <a href={"/messages?mailbox=" <> mailbox.id}>{mailbox.local_part}@{@domain.name}</a>
+        </td>
+        <td>{Map.get(@totals.per_mailbox, mailbox.id, 0)}</td>
+        <td>
+          <form action={"/domains/#{@domain.name}/mailboxes/#{mailbox.id}/remove"} method="post">
+            <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+            <button type="submit" class="link">Remove</button>
+          </form>
+        </td>
+      </tr>
+      <tr>
+        <td class="hint">Everything else on this domain</td>
+        <td class="hint">
+          <a href={"/messages?mailbox=unclaimed:" <> @domain.id}>{@totals.unclaimed}</a>
+        </td>
+        <td></td>
+      </tr>
+    </table>
+
+    <p :if={@mailboxes == []} class="hint" style="margin:0 0 1rem">
+      No mailboxes yet. All {@totals.domain} messages on this domain are read together.
+    </p>
+
+    <form action={"/domains/#{@domain.name}/mailboxes"} method="post" class="searchbar">
+      <input type="hidden" name="_csrf_token" value={Plug.CSRFProtection.get_csrf_token()} />
+      <label for="local_part" class="visually-hidden">Address to declare</label>
+      <input id="local_part" name="local_part" type="text" placeholder="sales" />
+      <span class="hint mono">@{@domain.name}</span>
+      <button type="submit" class="secondary">Add mailbox</button>
+    </form>
+  </div>
+
+  <p class="hint">
+    Mailboxes sort this domain's mail by the address it was sent to, or sent from.
+    They are views, not separate accounts: you see every one, and mail that no
+    mailbox claims is still listed under everything else.
+  </p>
+
   <h2>SMTP</h2>
   <p class="hint">
     Your own mail software can submit through this service on port 587, signing in

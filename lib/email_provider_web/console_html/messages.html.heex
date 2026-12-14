@@ -3,6 +3,7 @@
 
   <form action="/messages" method="get" class="searchbar">
     <input type="hidden" name="box" value={@box} />
+    <input type="hidden" name="mailbox" value={@mailbox} />
     <label for="q" class="visually-hidden">Search</label>
     <input
       id="q"
@@ -12,7 +13,7 @@
       placeholder="Search address, subject or body"
     />
     <button type="submit" class="secondary">Search</button>
-    <a :if={@query != ""} class="button secondary" href={box_url(@box, "")}>Clear</a>
+    <a :if={@query != ""} class="button secondary" href={box_url(@box, "", @mailbox)}>Clear</a>
   </form>
 
   <%!--
@@ -21,15 +22,50 @@
     reason: switching box should not silently drop what you typed.
   --%>
   <nav class="tabs" aria-label="Which mail">
-    <a href={box_url("inbox", @query)} aria-current={@box == "inbox" && "page"}>Inbox</a>
-    <a href={box_url("sent", @query)} aria-current={@box == "sent" && "page"}>Sent</a>
-    <a href={box_url("all", @query)} aria-current={@box == "all" && "page"}>All</a>
+    <a href={box_url("inbox", @query, @mailbox)} aria-current={@box == "inbox" && "page"}>Inbox</a>
+    <a href={box_url("sent", @query, @mailbox)} aria-current={@box == "sent" && "page"}>Sent</a>
+    <a href={box_url("all", @query, @mailbox)} aria-current={@box == "all" && "page"}>All</a>
   </nav>
+
+  <%!--
+    One control rather than a list down the side: an account with a dozen
+    domains would otherwise push the mail itself off the page. It submits on
+    change, so choosing a mailbox needs no second click, and it keeps the
+    search term and the box.
+  --%>
+  <form :if={@choices != []} action="/messages" method="get" class="searchbar">
+    <input type="hidden" name="box" value={@box} />
+    <input type="hidden" name="q" value={@query} />
+    <label for="mailbox" class="visually-hidden">Mailbox</label>
+    <select id="mailbox" name="mailbox" onchange="this.form.submit()">
+      <option value="" selected={@mailbox == ""}>All mail, every domain</option>
+      <optgroup :for={{domain, mailboxes} <- @choices} label={domain.name}>
+        <option value={"domain:" <> domain.id} selected={@mailbox == "domain:" <> domain.id}>
+          Everything on {domain.name}
+        </option>
+        <option
+          :for={mailbox <- mailboxes}
+          value={mailbox.id}
+          selected={@mailbox == mailbox.id}
+        >
+          {mailbox.local_part}@{domain.name}
+        </option>
+        <option
+          :if={mailboxes != []}
+          value={"unclaimed:" <> domain.id}
+          selected={@mailbox == "unclaimed:" <> domain.id}
+        >
+          Everything else on {domain.name}
+        </option>
+      </optgroup>
+    </select>
+    <noscript><button type="submit" class="secondary">Go</button></noscript>
+  </form>
 
 
   <p class="lede">
     <span :if={@page.total == 0 && @query != ""}>
-      Nothing matches <strong>{@query}</strong>{box_suffix(@box)}.
+      Nothing matches <strong>{@query}</strong>{box_suffix(@box)}{scope_suffix(@chosen)}.
     </span>
     <span :if={@page.total == 0 && @query == ""}>
       Nothing here yet. <a href="/send">Send one</a>.
@@ -37,7 +73,7 @@
     <span :if={@page.total > 0}>
       {@page.total} {if @page.total == 1, do: "message", else: "messages"}<span :if={
         @query != ""
-      }> matching <strong>{@query}</strong></span>{box_suffix(@box)}<span :if={@page.pages > 1}>, page {@page.page} of {@page.pages}</span>.
+      }> matching <strong>{@query}</strong></span>{box_suffix(@box)}{scope_suffix(@chosen)}<span :if={@page.pages > 1}>, page {@page.page} of {@page.pages}</span>.
     </span>
   </p>
 
@@ -81,7 +117,7 @@
     text, not dead links, so there is nothing to click that does nothing.
   --%>
   <nav :if={@page.pages > 1} class="pager" aria-label="Pages">
-    <a :if={@page.page > 1} class="button secondary" href={page_url(@box, @query, @page.page - 1)}>
+    <a :if={@page.page > 1} class="button secondary" href={page_url(@box, @query, @mailbox, @page.page - 1)}>
       ← Newer
     </a>
     <span :if={@page.page == 1} class="hint">← Newer</span>
@@ -91,7 +127,7 @@
     <a
       :if={@page.page < @page.pages}
       class="button secondary"
-      href={page_url(@box, @query, @page.page + 1)}
+      href={page_url(@box, @query, @mailbox, @page.page + 1)}
     >
       Older →
     </a>

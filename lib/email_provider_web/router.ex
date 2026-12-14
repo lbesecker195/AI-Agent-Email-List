@@ -276,6 +276,8 @@ defmodule EmailProviderWeb.Router do
     get "/domains/:name", ConsoleController, :domain
     post "/domains/:name/verify", ConsoleController, :verify_domain
     post "/domains/:name/tracking", ConsoleController, :update_tracking
+    post "/domains/:name/mailboxes", ConsoleController, :create_mailbox
+    post "/domains/:name/mailboxes/:id/remove", ConsoleController, :remove_mailbox
 
     get "/send", ConsoleController, :send_form
     post "/send", ConsoleController, :send_message

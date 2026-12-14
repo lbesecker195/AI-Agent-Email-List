@@ -32,19 +32,29 @@ defmodule EmailProviderWeb.ConsoleHTML do
   interpolated fragments in HEEx is where an unescaped query string goes
   wrong; `URI.encode_query/1` is the whole point of this function.
   """
-  def box_url(box, query), do: messages_url(box, query, 1)
+  def box_url(box, query, mailbox \\ ""), do: messages_url(box, query, mailbox, 1)
 
-  @doc "A link to a page of the current box and search."
-  def page_url(box, query, page), do: messages_url(box, query, page)
+  @doc "A link to a page of the current box, search and mailbox."
+  def page_url(box, query, mailbox, page), do: messages_url(box, query, mailbox, page)
 
-  defp messages_url(box, query, page) do
+  defp messages_url(box, query, mailbox, page) do
     params =
       [box: box]
       |> then(fn p -> if query in [nil, ""], do: p, else: p ++ [q: query] end)
+      |> then(fn p -> if mailbox in [nil, ""], do: p, else: p ++ [mailbox: mailbox] end)
       |> then(fn p -> if page > 1, do: p ++ [page: page], else: p end)
 
     "/messages?" <> URI.encode_query(params)
   end
+
+  @doc "Names the mailbox being read, for the sentence above the list."
+  def scope_suffix({:mailbox, mailbox}), do: " in #{mailbox.local_part}@#{mailbox.domain.name}"
+  def scope_suffix({:domain, domain}), do: " on #{domain.name}"
+
+  def scope_suffix({:unclaimed, domain}),
+    do: " on #{domain.name} that no mailbox claims"
+
+  def scope_suffix(_none), do: ""
 
   @doc "Names the box in a sentence, or says nothing when every box is shown."
   def box_suffix("inbox"), do: " in your inbox"
