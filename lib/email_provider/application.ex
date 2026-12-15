@@ -23,6 +23,10 @@ defmodule EmailProvider.Application do
       # Receives mail. Listeners that cannot bind are logged and skipped, so a
       # machine without permission for port 25 still serves the API and sends.
       EmailProvider.SMTP.Listener,
+      # Drops the bodies of old sent mail. Started before the endpoint but
+      # idle for its first few minutes, so a restart serves requests before it
+      # touches a table this size.
+      EmailProvider.Retention,
       # Start to serve requests, typically the last entry
       EmailProviderWeb.Endpoint
     ]

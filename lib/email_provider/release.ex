@@ -85,6 +85,47 @@ defmodule EmailProvider.Release do
     result
   end
 
+  @doc """
+  Say what retention would drop, without dropping any of it.
+
+      bin/email_provider eval 'EmailProvider.Release.retention_dry_run()'
+
+  Takes an optional age in days, so a different window can be weighed up
+  before it is configured.
+  """
+  def retention_dry_run(days \\ nil) do
+    report(&EmailProvider.Retention.dry_run/1, days, "would drop")
+  end
+
+  @doc """
+  Drop the bodies of old outbound mail now, rather than waiting for the sweep.
+
+      bin/email_provider eval 'EmailProvider.Release.prune_bodies()'
+
+  Inbound mail is never touched. Rows survive with their recipients, subject,
+  status, tags and `body_text`; `mime_raw` and `body_html` are what go.
+  """
+  def prune_bodies(days \\ nil) do
+    report(&EmailProvider.Retention.prune/1, days, "dropped")
+  end
+
+  defp report(run, days, verb) do
+    load_app()
+
+    opts = if is_integer(days), do: [days: days], else: []
+
+    {:ok, summary, _} =
+      Ecto.Migrator.with_repo(EmailProvider.Repo, fn _repo -> run.(opts) end)
+
+    IO.puts(
+      "#{verb} bodies from #{summary.messages} outbound messages older than " <>
+        "#{summary.days} days (before #{summary.cutoff})"
+    )
+
+    IO.puts("#{Float.round(summary.bytes / 1_048_576, 1)} MB of MIME and HTML")
+    summary
+  end
+
   defp repos do
     Application.fetch_env!(@app, :ecto_repos)
   end

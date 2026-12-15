@@ -162,6 +162,14 @@ config :email_provider, EmailProvider.Reputation,
   refusals_before_throttle: 8,
   refusals_before_suspension: 25
 
+# How long a sent message keeps its body. Outbound only: inbound is somebody's
+# mailbox, not a log, and nothing here will touch it. See
+# EmailProvider.Retention for what is kept and why.
+config :email_provider, EmailProvider.Retention,
+  enabled: true,
+  days: 30,
+  batch: 2_000
+
 # Import environment specific config. This must remain at the bottom
 # of this file so it overrides the configuration defined above.
 import_config "#{config_env()}.exs"
