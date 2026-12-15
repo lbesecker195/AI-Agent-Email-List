@@ -98,6 +98,16 @@ if config_env() != :test do
   # is deliberately left out and why.
   config :email_provider, EmailProvider.Analytics, uid: present.("SSA_UID")
 
+  # -- Retention -------------------------------------------------------------
+  #
+  # Bodies of sent mail are dropped after this many days so the message table
+  # stops growing without bound. Rows, recipients, subjects and `body_text`
+  # survive; only `mime_raw` and `body_html` go, and only for outbound.
+  config :email_provider, EmailProvider.Retention,
+    enabled: System.get_env("RETENTION_ENABLED", "true") == "true",
+    days: String.to_integer(System.get_env("RETENTION_DAYS", "30")),
+    batch: String.to_integer(System.get_env("RETENTION_BATCH", "2000"))
+
   # -- Content screening -----------------------------------------------------
   config :email_provider, EmailProvider.Moderation,
     enabled: System.get_env("MODERATION_ENABLED", "true") == "true",
