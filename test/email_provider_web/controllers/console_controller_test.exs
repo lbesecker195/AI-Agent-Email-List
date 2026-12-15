@@ -1435,4 +1435,220 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       assert body =~ "box=sent&amp;mailbox=#{mailbox.id}"
     end
   end
+
+  describe "opens and clicks by day and by subject" do
+    setup do
+      user = account()
+      %{user: user, domain: domain_fixture(user), conn: build_conn() |> sign_in(user)}
+    end
+
+    # Rows inserted rather than sent, for two reasons: this block needs mail
+    # delivered on particular days, which `send_message` cannot do because it
+    # stamps today, and thirty trips through screening to set up one assertion
+    # is what made this file slow the last time.
+    defp delivered(user, domain, opts \\ []) do
+      now = DateTime.utc_now()
+      id = Ecto.UUID.generate()
+
+      EmailProvider.Repo.insert_all(EmailProvider.Mail.Message, [
+        %{
+          id: id,
+          user_id: user.id,
+          domain_id: domain.id,
+          direction: "outbound",
+          storage_key: Ecto.UUID.generate(),
+          sender: "me@#{domain.name}",
+          recipients: ["someone@elsewhere.test"],
+          cc: [],
+          subject: Keyword.get(opts, :subject, "Hello"),
+          body_text: "Body.",
+          status: "sent",
+          folder: "sent",
+          test_mode: Keyword.get(opts, :test_mode, false),
+          delivered_at: Keyword.get(opts, :delivered_at, now),
+          inserted_at: now,
+          updated_at: now
+        }
+      ])
+
+      id
+    end
+
+    defp hit(message_id, domain, type, automated) do
+      now = DateTime.utc_now()
+
+      EmailProvider.Repo.insert_all(EmailProvider.Mail.Event, [
+        %{
+          id: Ecto.UUID.generate(),
+          message_id: message_id,
+          domain_id: domain.id,
+          type: type,
+          payload: %{"automated" => automated},
+          occurred_at: now,
+          tags: [],
+          inserted_at: now,
+          updated_at: now
+        }
+      ])
+    end
+
+    defp days_ago(n), do: DateTime.add(DateTime.utc_now(), -n * 24 * 3600, :second)
+
+    test "a day counts the mail delivered on it, whenever it was opened", %{
+      user: user,
+      domain: domain
+    } do
+      # Four delivered yesterday, one of them opened. The open was recorded
+      # today, and belongs to yesterday's row all the same: the alternative
+      # divides today's opens by today's sends, which is a ratio of two
+      # unrelated numbers.
+      [first | _] = for _ <- 1..4, do: delivered(user, domain, delivered_at: days_ago(1))
+      hit(first, domain, "opened", false)
+
+      delivered(user, domain)
+
+      [today, yesterday] = EmailProvider.Mail.engagement_by_day(domain)
+
+      assert today.day == Date.utc_today()
+      assert today.delivered == 1
+      assert today.read_open_rate == nil || today.read_open_rate == 0.0
+
+      assert yesterday.day == Date.add(Date.utc_today(), -1)
+      assert yesterday.delivered == 4
+      assert yesterday.read_opened == 1
+      assert yesterday.read_open_rate == 25.0
+    end
+
+    test "a day with nothing delivered is left out", %{user: user, domain: domain} do
+      delivered(user, domain, delivered_at: days_ago(3))
+
+      assert [row] = EmailProvider.Mail.engagement_by_day(domain)
+      assert row.day == Date.add(Date.utc_today(), -3)
+    end
+
+    test "machines are counted apart from readers, day by day", %{user: user, domain: domain} do
+      gateway = delivered(user, domain)
+      reader = delivered(user, domain)
+
+      hit(gateway, domain, "opened", true)
+      hit(reader, domain, "opened", false)
+      hit(reader, domain, "clicked", false)
+
+      assert [row] = EmailProvider.Mail.engagement_by_day(domain)
+
+      assert row.delivered == 2
+      assert row.opened == 2
+      assert row.read_opened == 1
+      assert row.open_rate == 100.0
+      assert row.read_open_rate == 50.0
+      assert row.read_click_rate == 50.0
+    end
+
+    test "the chosen period bounds the rows", %{user: user, domain: domain} do
+      delivered(user, domain, delivered_at: days_ago(40))
+      delivered(user, domain)
+
+      assert [_today] = EmailProvider.Mail.engagement_by_day(domain, days: 7)
+      assert [_today] = EmailProvider.Mail.engagement_by_day(domain, days: 30)
+      assert [_today, _older] = EmailProvider.Mail.engagement_by_day(domain, days: 90)
+      assert [_today, _older] = EmailProvider.Mail.engagement_by_day(domain, days: :all)
+    end
+
+    test "test-mode sends are left out of both sides", %{user: user, domain: domain} do
+      delivered(user, domain, test_mode: true)
+
+      assert EmailProvider.Mail.engagement_by_day(domain) == []
+    end
+
+    test "subjects group, busiest first", %{user: user, domain: domain} do
+      [first | _] = for _ <- 1..3, do: delivered(user, domain, subject: "Quarterly update")
+      once = delivered(user, domain, subject: "One-off")
+
+      hit(first, domain, "opened", false)
+      hit(once, domain, "opened", false)
+      hit(once, domain, "clicked", false)
+
+      assert [quarterly, one_off] = EmailProvider.Mail.engagement_by_subject(domain)
+
+      assert quarterly.subject == "Quarterly update"
+      assert quarterly.delivered == 3
+      assert quarterly.read_open_rate == 33.3
+
+      assert one_off.subject == "One-off"
+      assert one_off.delivered == 1
+      assert one_off.read_open_rate == 100.0
+      assert one_off.read_click_rate == 100.0
+    end
+
+    test "a subject appears once however many days it was sent over", %{
+      user: user,
+      domain: domain
+    } do
+      delivered(user, domain, subject: "Same line", delivered_at: days_ago(1))
+      delivered(user, domain, subject: "Same line")
+
+      assert [row] = EmailProvider.Mail.engagement_by_subject(domain)
+      assert row.delivered == 2
+    end
+
+    test "the page shows both tables, and links a subject to its mail", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      delivered(user, domain, subject: "Quarterly update")
+
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "Day by day, and by subject"
+      assert body =~ "By day"
+      assert body =~ "By subject"
+      assert body =~ to_string(Date.utc_today())
+      assert body =~ "Quarterly update"
+      assert body =~ "/messages?box=sent&amp;q=Quarterly+update"
+    end
+
+    test "the period in the URL is the period shown", %{conn: conn, user: user, domain: domain} do
+      delivered(user, domain, subject: "Last month", delivered_at: days_ago(40))
+
+      month = conn |> get("/domains/#{domain.name}") |> html_response(200)
+      refute month =~ "Last month"
+
+      quarter = conn |> get("/domains/#{domain.name}?days=90") |> html_response(200)
+      assert quarter =~ "Last month"
+      assert quarter =~ ~s(value="90" selected)
+    end
+
+    test "a period the page does not offer falls back to the month", %{
+      conn: conn,
+      domain: domain
+    } do
+      body = conn |> get("/domains/#{domain.name}?days=banana") |> html_response(200)
+
+      assert body =~ ~s(value="30" selected)
+    end
+
+    test "a domain that has delivered nothing says so rather than showing an empty table", %{
+      conn: conn,
+      domain: domain
+    } do
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "No mail delivered in this period."
+    end
+
+    test "mail with no subject is one row, named as such", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      delivered(user, domain, subject: nil)
+
+      assert [row] = EmailProvider.Mail.engagement_by_subject(domain)
+      assert row.subject == nil
+
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+      assert body =~ "No subject"
+    end
+  end
 end

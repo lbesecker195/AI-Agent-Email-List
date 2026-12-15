@@ -976,6 +976,115 @@ defmodule EmailProvider.Mail do
   defp rate(_count, 0), do: nil
   defp rate(count, delivered), do: Float.round(count * 100 / delivered, 1)
 
+  @engagement_window 30
+  @engagement_subjects 20
+
+  @doc """
+  The same figures as `engagement/1`, a row for each day mail went out.
+
+  Every row is a cohort: the mail delivered on that day, and whatever has
+  happened to it since. An open is counted on the day the message was
+  delivered, not the day it was opened, because the other way round divides
+  today's opens by today's sends and reports a rate for a ratio that has no
+  meaning — mail delivered on Tuesday is often opened on Thursday.
+
+  Which means the newest rows are still filling in. Mail delivered an hour ago
+  has not had time to be read, so the top of the table always understates, and
+  a day's figures settle over the two or three days after it.
+
+  A day with nothing delivered is left out rather than shown as a row of
+  noughts. Days are UTC.
+
+  `days:` bounds the window and defaults to #{@engagement_window}; `:all` asks
+  for every day the domain has sent on.
+  """
+  @spec engagement_by_day(Domain.t(), keyword()) :: [map()]
+  def engagement_by_day(%Domain{id: id}, opts \\ []) do
+    id
+    |> engagement_base(Keyword.get(opts, :days, @engagement_window))
+    |> select_merge([m], %{day: fragment("date(?)", m.delivered_at)})
+    |> group_by([m], fragment("date(?)", m.delivered_at))
+    |> order_by([m], desc: fragment("date(?)", m.delivered_at))
+    |> Repo.all()
+    |> Enum.map(&with_rates/1)
+  end
+
+  @doc """
+  The same figures again, a row for each subject line.
+
+  Grouped on the subject as sent, so a campaign that went out under one line
+  is one row however many recipients it reached, and two campaigns that share
+  a subject are one row as well. Ordered by volume, since the question this
+  answers is which of the lines you have used earns its opens.
+
+  Messages sent with no subject group together, under a `nil` subject.
+
+  `days:` bounds the window as it does for `engagement_by_day/2`, and
+  `limit:` caps the rows at #{@engagement_subjects} by default.
+  """
+  @spec engagement_by_subject(Domain.t(), keyword()) :: [map()]
+  def engagement_by_subject(%Domain{id: id}, opts \\ []) do
+    limit = opts |> Keyword.get(:limit, @engagement_subjects) |> max(1)
+
+    id
+    |> engagement_base(Keyword.get(opts, :days, @engagement_window))
+    |> select_merge([m], %{subject: m.subject})
+    |> group_by([m], m.subject)
+    |> order_by([m], desc: count(m.id, :distinct), asc: m.subject)
+    |> limit(^limit)
+    |> Repo.all()
+    |> Enum.map(&with_rates/1)
+  end
+
+  # One query, not two: the left join lets a message with no hits still count
+  # towards delivered, and `count(distinct m.id) filter (...)` counts the
+  # messages that were opened rather than the opens, so reopening a message
+  # twenty times still moves the rate by one message.
+  defp engagement_base(domain_id, days) do
+    query =
+      from m in Message,
+        left_join: e in Event,
+        on: e.message_id == m.id and e.type in ["opened", "clicked"],
+        where:
+          m.domain_id == ^domain_id and m.direction == "outbound" and m.test_mode == false and
+            not is_nil(m.delivered_at),
+        select: %{
+          delivered: count(m.id, :distinct),
+          opened: filter(count(m.id, :distinct), e.type == "opened"),
+          clicked: filter(count(m.id, :distinct), e.type == "clicked"),
+          read_opened:
+            filter(
+              count(m.id, :distinct),
+              e.type == "opened" and fragment("?->>'automated'", e.payload) == "false"
+            ),
+          read_clicked:
+            filter(
+              count(m.id, :distinct),
+              e.type == "clicked" and fragment("?->>'automated'", e.payload) == "false"
+            )
+        }
+
+    case window_start(days) do
+      nil -> query
+      since -> from [m] in query, where: m.delivered_at >= ^since
+    end
+  end
+
+  defp window_start(:all), do: nil
+
+  defp window_start(days) when is_integer(days) and days > 0 do
+    Date.utc_today() |> Date.add(-(days - 1)) |> DateTime.new!(~T[00:00:00])
+  end
+
+  defp with_rates(row) do
+    Map.merge(row, %{
+      open_rate: rate(row.opened, row.delivered),
+      click_rate: rate(row.clicked, row.delivered),
+      read_open_rate: rate(row.read_opened, row.delivered),
+      read_click_rate: rate(row.read_clicked, row.delivered)
+    })
+  end
+
   @doc """
   Re-decide every recorded tracking hit against the current classifier.
 
