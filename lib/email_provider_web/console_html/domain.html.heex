@@ -77,21 +77,21 @@
         </p>
       </div>
       <div>
-        <p class="hint" style="margin: 0 0 0.15rem">Opened by a reader</p>
+        <p class="hint" style="margin: 0 0 0.15rem">Opened</p>
         <p style="margin: 0; font-size: 1.5rem; font-weight: 600">
-          {rate(@engagement.read_open_rate)}
+          {rate(@engagement.open_rate)}
         </p>
         <p class="hint" style="margin: 0">
-          {@engagement.read_opened} of them · {@engagement.opened} counting machines
+          {@engagement.opened} messages · {@engagement.read_opened} of them a reader's
         </p>
       </div>
       <div>
-        <p class="hint" style="margin: 0 0 0.15rem">Clicked by a reader</p>
+        <p class="hint" style="margin: 0 0 0.15rem">Clicked</p>
         <p style="margin: 0; font-size: 1.5rem; font-weight: 600">
-          {rate(@engagement.read_click_rate)}
+          {rate(@engagement.click_rate)}
         </p>
         <p class="hint" style="margin: 0">
-          {@engagement.read_clicked} of them · {@engagement.clicked} counting machines
+          {@engagement.clicked} messages · {@engagement.read_clicked} of them a reader's
         </p>
       </div>
     </div>
@@ -107,19 +107,24 @@
     </p>
 
     <%!--
-      The headline figure excludes machines on purpose. Both numbers are
-      shown because the gap between them is itself worth seeing: a campaign
-      where almost every open is a machine is reaching corporate mailboxes
-      whose gateways vet mail before anyone sees it, which says nothing
-      about the mail and everything about the list.
+      The headline counts every fetch, which is what Mailgun, SendGrid and
+      Postmark report and therefore the only figure a sender can compare
+      against what they are used to. The reader figure sits beside it rather
+      than in front of it: it is the more honest number, but a number nobody
+      else publishes is no use for deciding whether a campaign did better
+      than the last one somewhere else.
     --%>
     <p class="hint" style="margin: 0.5rem 0 0">
       Most mail to a work address is fetched twice: once by the security
       gateway in front of the mailbox, which loads every image and follows
       every link to vet it, and later by the person, if they open it at all.
-      Only the second is a reader. We tell them apart by what did the
-      fetching and how long after delivery it arrived, and we record one of
-      each, so a gateway cannot take the slot a reader would have filled.
+      The headline counts both, the way other providers do. The reader figure
+      beside it counts only the second — told apart by what did the fetching
+      and how long after delivery it arrived — and we record one of each, so a
+      gateway cannot take the slot a reader would have filled. The gap between
+      the two is worth watching: a campaign where almost every open is a
+      machine is reaching mailboxes whose gateways vet mail before anyone sees
+      it, which says more about the list than about the mail.
     </p>
   </div>
 
@@ -158,10 +163,10 @@
         <tr :for={row <- @by_day}>
           <td class="mono">{row.day}</td>
           <td>{measured(row.opens_measured, row.delivered)}</td>
-          <td>{row.read_opened}</td>
-          <td>{rate(row.read_open_rate)}</td>
-          <td>{row.read_clicked}</td>
-          <td>{rate(row.read_click_rate)}</td>
+          <td>{row.opened} <span :if={row.opened > 0} class="hint">· {row.read_opened} read</span></td>
+          <td>{rate(row.open_rate)}</td>
+          <td>{row.clicked} <span :if={row.clicked > 0} class="hint">· {row.read_clicked} read</span></td>
+          <td>{rate(row.click_rate)}</td>
         </tr>
       </table>
     </div>
@@ -171,8 +176,8 @@
     </p>
 
     <p class="hint" style="margin: 1rem 0 0">
-      Readers only, as above; the machine-inclusive totals are in the card at
-      the top of this section. Delivered reads <em>tracked of delivered</em>
+      Every fetch, as in the card above, with the share we attribute to a
+      person beside it. Delivered reads <em>tracked of delivered</em>
       where some of a day's mail went out carrying no pixel, and the rates
       divide by the first of the two. A day with nothing delivered is left out
       rather than shown as a row of noughts. The newest rows understate, always: mail
@@ -201,10 +206,10 @@
             <span :if={row.subject in [nil, ""]} class="hint">No subject</span>
           </td>
           <td>{measured(row.opens_measured, row.delivered)}</td>
-          <td>{row.read_opened}</td>
-          <td>{rate(row.read_open_rate)}</td>
-          <td>{row.read_clicked}</td>
-          <td>{rate(row.read_click_rate)}</td>
+          <td>{row.opened} <span :if={row.opened > 0} class="hint">· {row.read_opened} read</span></td>
+          <td>{rate(row.open_rate)}</td>
+          <td>{row.clicked} <span :if={row.clicked > 0} class="hint">· {row.read_clicked} read</span></td>
+          <td>{rate(row.click_rate)}</td>
         </tr>
       </table>
     </div>

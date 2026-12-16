@@ -478,10 +478,11 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
 
       body = conn |> get("/domains/#{domain.name}") |> html_response(200)
 
-      # The reader rate leads, with the machine-inclusive count beside it so
+      # The figure other providers publish leads, so a sender can compare it
+      # with what they are used to, and the reader share sits beside it so
       # the gap is visible rather than hidden.
-      assert body =~ "50.0%"
-      assert body =~ "2 of them · 3 counting machines"
+      assert body =~ "75.0%"
+      assert body =~ "3 messages · 2 of them a reader's"
     end
 
     test "an unclassified hit counts in the headline total but not as a reader", %{
@@ -1531,7 +1532,11 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       assert row.day == Date.add(Date.utc_today(), -3)
     end
 
-    test "machines are counted apart from readers, day by day", %{user: user, domain: domain} do
+    test "machines are counted apart from readers, day by day", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
       gateway = delivered(user, domain)
       reader = delivered(user, domain)
 
@@ -1547,6 +1552,14 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       assert row.open_rate == 100.0
       assert row.read_open_rate == 50.0
       assert row.read_click_rate == 50.0
+
+      # The row leads with every fetch, which is the figure other providers
+      # publish, and carries the reader share beside it. A machine's open is
+      # counted, not discarded.
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "100.0%"
+      assert body =~ "· 1 read"
     end
 
     test "the chosen period bounds the rows", %{user: user, domain: domain} do
