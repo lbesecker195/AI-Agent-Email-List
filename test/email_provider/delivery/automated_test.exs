@@ -4,6 +4,7 @@ defmodule EmailProvider.Delivery.AutomatedTest do
   alias EmailProvider.Delivery.Automated
 
   @chrome "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36"
+  @gmail_proxy "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)"
 
   describe "a person" do
     test "a current browser, opening at a human pace" do
@@ -32,6 +33,22 @@ defmodule EmailProvider.Delivery.AutomatedTest do
     test "an unknown latency is not a fast one" do
       assert Automated.classify(@chrome, nil) == :reader
     end
+
+    test "the image proxy a webmail provider fetches through" do
+      # Gmail and Yahoo never let a sender's server see the recipient: they
+      # fetch the image themselves, when the message is displayed, and serve
+      # a cached copy. The fetch is the recipient opening their mail, one
+      # step removed. Calling it a machine cost us every open from Gmail and
+      # Google Workspace, which on a business list is most of them - and it
+      # showed as a reader click rate above the reader open rate, which
+      # nothing honest produces.
+      for ua <- [
+            @gmail_proxy,
+            "Mozilla/5.0 (compatible; YahooMailProxy; https://help.yahoo.com/kb/yahoo-mail-proxy-SLN28749.html)"
+          ] do
+        assert Automated.classify(ua, 600) == :reader, "called #{ua} a machine"
+      end
+    end
   end
 
   describe "a machine" do
@@ -53,13 +70,26 @@ defmodule EmailProvider.Delivery.AutomatedTest do
     end
 
     test "a fetcher that says so inside a browser-shaped string" do
-      proxy =
-        "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)"
-
-      assert Automated.classify(proxy, 600) == {:automated, :declared_bot}
-
       assert Automated.classify("Mozilla/5.0 (compatible; BarracudaScanner/1.0)", 600) ==
                {:automated, :declared_bot}
+
+      # The link checkers in front of corporate mail are still machines. Only
+      # the two webmail image proxies moved, and only because their fetch
+      # happens when somebody looks.
+      for ua <- [
+            "Mozilla/5.0 (Windows NT 10.0) AppleWebKit/537.36 Chrome/120 Safari/537.36 (safelinks)",
+            "Mozilla/5.0 (Windows NT 10.0) mimecast-link-protection",
+            "Mozilla/5.0 (compatible; proofpoint-urldefense)"
+          ] do
+        assert Automated.classify(ua, 600) == {:automated, :declared_bot},
+               "believed #{ua} was a person"
+      end
+    end
+
+    test "a display proxy that fetched before anybody could have looked" do
+      # The timing rule still applies to the webmail proxies: a pixel fetched
+      # seconds after delivery was not fetched by somebody reading.
+      assert Automated.classify(@gmail_proxy, 3) == {:automated, :instant}
     end
 
     test "a user agent no browser would emit" do

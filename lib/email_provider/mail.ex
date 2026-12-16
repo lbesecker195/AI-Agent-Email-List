@@ -894,15 +894,26 @@ defmodule EmailProvider.Mail do
 
     * against **delivered** mail, not accepted mail, because a message that
       bounced was never anybody's to open;
+    * against delivered mail **that carried the instrument**, which is the
+      denominator these rates actually divide by. A pixel goes only into a
+      message sent with `tracking_opens`, and links are only rewritten under
+      `tracking_clicks`. Mail sent without them can never record an open, so
+      counting it is dividing by a number that includes an impossibility:
+      until 10 December tracking was off unless a domain asked for it, and
+      every message from before then was dragging the rate towards nought.
+      `delivered` is still reported, because the gap between it and
+      `opens_measured` is the first thing to look at when a rate surprises
+      somebody;
     * **distinct messages**, so a recipient who opens the same mail four times
       cannot push a rate over 100%;
     * **test-mode mail excluded** on both sides of the fraction, since it never
       left the building.
 
-  `nil` rather than `0.0` when nothing has been delivered: a domain that has
-  sent nothing has no open rate, which is not the same as an open rate of
-  nought, and showing 0% to somebody who has just set up a domain reads as a
-  fault in the service rather than an absence of mail.
+  `nil` rather than `0.0` when nothing measurable has been delivered: a domain
+  that has sent nothing has no open rate, which is not the same as an open
+  rate of nought, and showing 0% to somebody who has just set up a domain
+  reads as a fault in the service rather than an absence of mail. The same
+  goes for a domain whose mail all went out untracked.
 
   Two pairs of numbers come back. `opened` and `clicked` count every hit,
   which is what the figure has always been and what other providers report.
@@ -917,6 +928,8 @@ defmodule EmailProvider.Mail do
   """
   @spec engagement(Domain.t()) :: %{
           delivered: non_neg_integer(),
+          opens_measured: non_neg_integer(),
+          clicks_measured: non_neg_integer(),
           opened: non_neg_integer(),
           clicked: non_neg_integer(),
           open_rate: float() | nil,
@@ -927,14 +940,18 @@ defmodule EmailProvider.Mail do
           read_click_rate: float() | nil
         }
   def engagement(%Domain{id: id}) do
-    delivered =
+    totals =
       Repo.one(
         from m in Message,
           where:
             m.domain_id == ^id and m.direction == "outbound" and m.test_mode == false and
               not is_nil(m.delivered_at),
-          select: count(m.id)
-      )
+          select: %{
+            delivered: count(m.id),
+            opens_measured: filter(count(m.id), m.tracking_opens == true),
+            clicks_measured: filter(count(m.id), m.tracking_clicks == true)
+          }
+      ) || %{delivered: 0, opens_measured: 0, clicks_measured: 0}
 
     counts =
       Repo.one(
@@ -961,15 +978,17 @@ defmodule EmailProvider.Mail do
       ) || %{opened: 0, clicked: 0, read_opened: 0, read_clicked: 0}
 
     %{
-      delivered: delivered,
+      delivered: totals.delivered,
+      opens_measured: totals.opens_measured,
+      clicks_measured: totals.clicks_measured,
       opened: counts.opened,
       clicked: counts.clicked,
-      open_rate: rate(counts.opened, delivered),
-      click_rate: rate(counts.clicked, delivered),
+      open_rate: rate(counts.opened, totals.opens_measured),
+      click_rate: rate(counts.clicked, totals.clicks_measured),
       read_opened: counts.read_opened,
       read_clicked: counts.read_clicked,
-      read_open_rate: rate(counts.read_opened, delivered),
-      read_click_rate: rate(counts.read_clicked, delivered)
+      read_open_rate: rate(counts.read_opened, totals.opens_measured),
+      read_click_rate: rate(counts.read_clicked, totals.clicks_measured)
     }
   end
 
@@ -1050,6 +1069,8 @@ defmodule EmailProvider.Mail do
             not is_nil(m.delivered_at),
         select: %{
           delivered: count(m.id, :distinct),
+          opens_measured: filter(count(m.id, :distinct), m.tracking_opens == true),
+          clicks_measured: filter(count(m.id, :distinct), m.tracking_clicks == true),
           opened: filter(count(m.id, :distinct), e.type == "opened"),
           clicked: filter(count(m.id, :distinct), e.type == "clicked"),
           read_opened:
@@ -1078,10 +1099,10 @@ defmodule EmailProvider.Mail do
 
   defp with_rates(row) do
     Map.merge(row, %{
-      open_rate: rate(row.opened, row.delivered),
-      click_rate: rate(row.clicked, row.delivered),
-      read_open_rate: rate(row.read_opened, row.delivered),
-      read_click_rate: rate(row.read_clicked, row.delivered)
+      open_rate: rate(row.opened, row.opens_measured),
+      click_rate: rate(row.clicked, row.clicks_measured),
+      read_open_rate: rate(row.read_opened, row.opens_measured),
+      read_click_rate: rate(row.read_clicked, row.clicks_measured)
     })
   end
 

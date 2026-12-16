@@ -29,10 +29,24 @@ defmodule EmailProvider.Delivery.Automated do
       string that does not is a library: `curl`, `okhttp`, `Go-http-client`,
       our own campaign runner.
 
+    * **A display-time image proxy, which is a reader.** Gmail and Yahoo
+      do not let a sender's server see the recipient: they fetch every
+      image themselves, through `ggpht.com GoogleImageProxy` or
+      `YahooMailProxy`, and serve a cached copy. The fetch happens when the
+      message is *displayed*, so it is the recipient opening their mail,
+      one step removed. It was on the bot list below, which meant no open
+      from Gmail or Google Workspace could ever be a reader's - and on a
+      business list that is most of them. The caching means we see it once
+      however often they reopen, which costs nothing: the rate counts
+      distinct messages.
+
+      This is checked before the bot list, and the timing rule below still
+      applies to it, so a proxy fetch inside the window is still a machine.
+
     * **A declared bot.** Some fetchers announce themselves inside an
-      otherwise browser-shaped string - Google's image proxy, Microsoft's
-      link checkers, the mail-security vendors. Matching on the name is
-      exact and cheap, and the ones that bother to say so deserve to be
+      otherwise browser-shaped string - Microsoft's link checkers, the
+      mail-security vendors, the crawlers. Matching on the name is exact
+      and cheap, and the ones that bother to say so deserve to be
       believed.
 
     * **An incoherent user agent.** A string that contradicts itself: two
@@ -80,9 +94,14 @@ defmodule EmailProvider.Delivery.Automated do
   the slow machines and says so rather than pretending otherwise.
   """
 
+  # Fetched when the recipient displays the message, not when it arrives, so
+  # the hit is a person's. Checked ahead of @bots, which would otherwise
+  # condemn all of them on the bare word `proxy`.
+  @display_proxies ~w(googleimageproxy ggpht yahoomailproxy)
+
   @bots ~w(
     bot crawler spider scanner preview proxy fetcher validator monitor
-    googleimageproxy yahoomailproxy safelinks urldefense
+    safelinks urldefense
     mimecast proofpoint barracuda forcepoint fireeye trendmicro symantec
     messagelabs sophos cloudmark spamtitan virustotal appengine-google
     curl wget okhttp headlesschrome phantomjs
@@ -111,12 +130,18 @@ defmodule EmailProvider.Delivery.Automated do
     cond do
       blank?(user_agent) -> {:automated, :no_user_agent}
       not browser_shaped?(user_agent) -> {:automated, :not_a_mail_client}
+      display_proxy?(user_agent) -> on_timing(latency, kind)
       declared_bot?(user_agent) -> {:automated, :declared_bot}
       malformed?(user_agent) -> {:automated, :malformed_user_agent}
-      kind == :open and instant?(latency) -> {:automated, :instant}
-      true -> :reader
+      true -> on_timing(latency, kind)
     end
   end
+
+  defp on_timing(latency, :open) do
+    if instant?(latency), do: {:automated, :instant}, else: :reader
+  end
+
+  defp on_timing(_latency, :click), do: :reader
 
   @doc "True when the hit was not a person's."
   @spec automated?(String.t() | nil, number() | nil, :open | :click) :: boolean()
@@ -146,6 +171,11 @@ defmodule EmailProvider.Delivery.Automated do
   defp blank?(ua) when is_binary(ua), do: String.trim(ua) == ""
 
   defp browser_shaped?(ua), do: String.starts_with?(ua, "Mozilla/")
+
+  defp display_proxy?(ua) do
+    down = String.downcase(ua)
+    Enum.any?(@display_proxies, &String.contains?(down, &1))
+  end
 
   defp declared_bot?(ua) do
     down = String.downcase(ua)

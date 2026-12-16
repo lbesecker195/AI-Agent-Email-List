@@ -26,6 +26,17 @@ defmodule EmailProviderWeb.ConsoleHTML do
   def rate(percentage), do: :erlang.float_to_binary(percentage, decimals: 1) <> "%"
 
   @doc """
+  A row's denominator, beside its total when the two differ.
+
+  A rate divides by the mail that carried the instrument, not by everything
+  delivered: a message sent without a pixel can never record an open, and
+  counting it only drags the rate down. Where every message was instrumented
+  the two numbers are the same and only one is worth printing.
+  """
+  def measured(same, same), do: Integer.to_string(same)
+  def measured(measured, delivered), do: "#{measured} of #{delivered}"
+
+  @doc """
   A link to one box of the inbox, carrying the search term with it.
 
   Built here rather than in the template because a URL assembled out of

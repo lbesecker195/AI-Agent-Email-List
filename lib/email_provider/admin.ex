@@ -201,11 +201,12 @@ defmodule EmailProvider.Admin do
   Both are `nil` rather than `0.0` for a domain with nothing delivered, because
   no opens out of no mail is not a nought per cent open rate.
 
-  Both rates read as nought for a domain that has not switched tracking on,
-  which is most of them: `tracking_opens` and `tracking_clicks` are false by
-  default, and `EmailProvider.Delivery.Tracking` writes nothing for a message
-  that has not asked. A nought here is therefore usually an answer about what
-  the customer turned on rather than about how their mail was received.
+  They divide by delivered mail **that carried the instrument**, which is
+  narrower still: `Tracking` writes no pixel into a message sent without
+  `tracking_opens` and rewrites no links without `tracking_clicks`, so that
+  mail could never have been measured and counting it only drags the rate
+  down. A domain that sent everything untracked therefore shows no rate at
+  all, where it used to show nought per cent and read as mail nobody wanted.
 
   One grouped pass over `messages`, like `busiest_domains/1`, and unbounded on
   purpose: the point of this view is that nothing is left off it.
@@ -233,6 +234,18 @@ defmodule EmailProvider.Admin do
               count(m.id),
               m.direction == "outbound" and m.test_mode == false and not is_nil(m.delivered_at)
             ),
+          opens_measured:
+            filter(
+              count(m.id),
+              m.direction == "outbound" and m.test_mode == false and
+                not is_nil(m.delivered_at) and m.tracking_opens == true
+            ),
+          clicks_measured:
+            filter(
+              count(m.id),
+              m.direction == "outbound" and m.test_mode == false and
+                not is_nil(m.delivered_at) and m.tracking_clicks == true
+            ),
           received: filter(count(m.id), m.direction == "inbound"),
           test_mode: filter(count(m.id), m.test_mode == true),
           last_message_at: max(m.inserted_at)
@@ -248,8 +261,8 @@ defmodule EmailProvider.Admin do
         received_per_day: Float.round(row.received / days, 2),
         opened: opened,
         clicked: clicked,
-        open_rate: rate(opened, row.delivered),
-        click_rate: rate(clicked, row.delivered)
+        open_rate: rate(opened, row.opens_measured),
+        click_rate: rate(clicked, row.clicks_measured)
       })
     end)
   end
