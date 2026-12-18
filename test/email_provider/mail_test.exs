@@ -649,4 +649,75 @@ defmodule EmailProvider.MailTest do
       end
     end
   end
+
+  describe "list_events/2 time filters" do
+    setup %{user: user, domain: domain} do
+      {:ok, [message]} = Mail.send_message(user, domain, send_params(domain))
+
+      # :utc_datetime_usec insists on microsecond precision, so the time is
+      # built with it rather than being truncated to the second.
+      at = fn hour ->
+        DateTime.new!(~D[2026-12-18], Time.new!(hour, 0, 0, {0, 6}), "Etc/UTC")
+      end
+
+      for hour <- [10, 14, 20] do
+        EmailProvider.Repo.insert!(%EmailProvider.Mail.Event{
+          message_id: message.id,
+          domain_id: domain.id,
+          type: "opened",
+          recipient: "reader-#{hour}@elsewhere.test",
+          tags: [],
+          payload: %{},
+          occurred_at: at.(hour)
+        })
+      end
+
+      %{domain: domain, at: at}
+    end
+
+    test "begin keeps what came after it", %{domain: domain, at: at} do
+      events = Mail.list_events(domain, %{"event" => "opened", "begin" => DateTime.to_iso8601(at.(13))})
+
+      assert length(events) == 2
+      refute Enum.any?(events, &(&1.recipient == "reader-10@elsewhere.test"))
+    end
+
+    test "end keeps what came before it", %{domain: domain, at: at} do
+      events = Mail.list_events(domain, %{"event" => "opened", "end" => DateTime.to_iso8601(at.(13))})
+
+      assert [event] = events
+      assert event.recipient == "reader-10@elsewhere.test"
+    end
+
+    test "together they close a window, which is what lets a history be walked",
+         %{domain: domain, at: at} do
+      events =
+        Mail.list_events(domain, %{
+          "event" => "opened",
+          "begin" => DateTime.to_iso8601(at.(12)),
+          "end" => DateTime.to_iso8601(at.(16))
+        })
+
+      assert [event] = events
+      assert event.recipient == "reader-14@elsewhere.test"
+    end
+
+    test "an empty window is empty rather than everything", %{domain: domain, at: at} do
+      assert Mail.list_events(domain, %{
+               "event" => "opened",
+               "begin" => DateTime.to_iso8601(at.(15)),
+               "end" => DateTime.to_iso8601(at.(16))
+             }) == []
+    end
+
+    test "RFC 2822 is accepted as well as ISO 8601", %{domain: domain} do
+      events =
+        Mail.list_events(domain, %{
+          "event" => "opened",
+          "begin" => "Fri, 18 Dec 2026 13:00:00 +0000"
+        })
+
+      assert length(events) == 2
+    end
+  end
 end
