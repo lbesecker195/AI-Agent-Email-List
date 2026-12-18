@@ -281,6 +281,14 @@ td {
   border-bottom: 1px solid var(--hairline);
 }
 
+/* A qualifier set beside a figure in a cell - "- 1 failed", "of 3". Kept
+   whole, so a narrow column breaks between phrases rather than through the
+   middle of one: a cell reading "2" above "in flight" looks like a count.
+   Only spans inside a cell; a td that is itself a hint still wraps. */
+td .hint {
+  white-space: nowrap;
+}
+
 th:last-child,
 td:last-child {
   padding-right: 0;

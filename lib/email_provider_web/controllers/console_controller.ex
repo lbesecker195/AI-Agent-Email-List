@@ -67,6 +67,7 @@ defmodule EmailProviderWeb.ConsoleController do
           warmup: Warmup.status(domain),
           engagement: Mail.engagement(domain),
           window: window,
+          by_send: Mail.sends_by_day_and_subject(domain, days: window),
           by_day: Mail.engagement_by_day(domain, days: window),
           by_subject: Mail.engagement_by_subject(domain, days: window),
           mailboxes: mailboxes,

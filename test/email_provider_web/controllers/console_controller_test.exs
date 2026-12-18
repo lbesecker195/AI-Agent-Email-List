@@ -1472,7 +1472,10 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
           tracking_opens: Keyword.get(opts, :tracked, true),
           tracking_clicks: Keyword.get(opts, :tracked, true),
           delivered_at: Keyword.get(opts, :delivered_at, now),
-          inserted_at: now,
+          # The same instant as delivery rather than now: a message cannot
+          # have been accepted a month after it arrived, and a table that
+          # groups on when mail was sent reads this column.
+          inserted_at: Keyword.get(opts, :delivered_at, now),
           updated_at: now
         }
       ])
@@ -1735,6 +1738,194 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
 
       body = conn |> get("/domains/#{domain.name}") |> html_response(200)
       assert body =~ "No subject"
+    end
+  end
+
+  describe "sends by day and subject" do
+    setup do
+      user = account()
+      %{user: user, domain: domain_fixture(user), conn: build_conn() |> sign_in(user)}
+    end
+
+    # `delivered/2` above cannot serve here: it stamps `inserted_at` with now
+    # and never sets `sent_at` or a status, and this block turns on all three.
+    # Mail that failed is the whole point of the table being tested.
+    defp outbound(user, domain, opts \\ []) do
+      now = DateTime.utc_now()
+      id = Ecto.UUID.generate()
+      sent_at = Keyword.get(opts, :sent_at, now)
+
+      EmailProvider.Repo.insert_all(EmailProvider.Mail.Message, [
+        %{
+          id: id,
+          user_id: user.id,
+          domain_id: domain.id,
+          direction: "outbound",
+          storage_key: Ecto.UUID.generate(),
+          sender: "me@#{domain.name}",
+          recipients: ["someone@elsewhere.test"],
+          cc: [],
+          subject: Keyword.get(opts, :subject, "Hello"),
+          body_text: "Body.",
+          status: Keyword.get(opts, :status, "delivered"),
+          folder: "sent",
+          test_mode: Keyword.get(opts, :test_mode, false),
+          tracking_opens: Keyword.get(opts, :tracked, true),
+          tracking_clicks: Keyword.get(opts, :tracked, true),
+          sent_at: sent_at,
+          delivered_at: Keyword.get(opts, :delivered_at, sent_at),
+          inserted_at: now,
+          updated_at: now
+        }
+      ])
+
+      id
+    end
+
+    test "one row for each day a subject line went out", %{user: user, domain: domain} do
+      for _ <- 1..2, do: outbound(user, domain, subject: "Spring sale", sent_at: days_ago(1))
+      outbound(user, domain, subject: "Spring sale")
+      outbound(user, domain, subject: "A second line")
+
+      rows = EmailProvider.Mail.sends_by_day_and_subject(domain)
+
+      # Newest day first; within a day the busiest line first, and ties
+      # settled alphabetically so the order never wobbles between requests.
+      assert [first, second, third] = rows
+      assert {first.day, first.subject, first.sent} == {Date.utc_today(), "A second line", 1}
+      assert {second.day, second.subject, second.sent} == {Date.utc_today(), "Spring sale", 1}
+      assert third.day == Date.add(Date.utc_today(), -1)
+      assert {third.subject, third.sent} == {"Spring sale", 2}
+    end
+
+    test "a send that never arrived is on the row, which no other table can show", %{
+      user: user,
+      domain: domain
+    } do
+      for _ <- 1..3, do: outbound(user, domain, subject: "Spring sale")
+      outbound(user, domain, subject: "Spring sale", status: "failed", delivered_at: nil)
+
+      assert [row] = EmailProvider.Mail.sends_by_day_and_subject(domain)
+      assert row.sent == 4
+      assert row.delivered == 3
+      assert row.failed == 1
+      assert row.rejected == 0
+      assert row.in_flight == 0
+      assert row.delivery_rate == 75.0
+
+      # The point of the new table: a bounce has no delivery date, so the
+      # table grouped on delivery dates cannot count it at all.
+      assert [day] = EmailProvider.Mail.engagement_by_day(domain)
+      assert day.delivered == 3
+    end
+
+    test "refused and in-flight mail are counted apart from failures", %{
+      user: user,
+      domain: domain
+    } do
+      outbound(user, domain)
+      # Screening refused this one before it was ever queued, so it has no
+      # send time at all and falls back to the day it was accepted.
+      outbound(user, domain, status: "rejected", sent_at: nil, delivered_at: nil)
+      outbound(user, domain, status: "queued", delivered_at: nil)
+
+      assert [row] = EmailProvider.Mail.sends_by_day_and_subject(domain)
+      assert row.day == Date.utc_today()
+      assert row.sent == 3
+      assert row.delivered == 1
+      assert row.failed == 0
+      assert row.rejected == 1
+      assert row.in_flight == 1
+    end
+
+    test "mail is filed under the day it was sent, not the day it landed", %{
+      user: user,
+      domain: domain
+    } do
+      outbound(user, domain, sent_at: days_ago(1), delivered_at: DateTime.utc_now())
+
+      assert [row] = EmailProvider.Mail.sends_by_day_and_subject(domain)
+      assert row.day == Date.add(Date.utc_today(), -1)
+      assert row.delivered == 1
+
+      # The same message, filed under today by the delivered cohort. The two
+      # tables are not meant to reconcile row for row.
+      assert [day] = EmailProvider.Mail.engagement_by_day(domain)
+      assert day.day == Date.utc_today()
+    end
+
+    test "test-mode mail is left out", %{user: user, domain: domain} do
+      outbound(user, domain, subject: "Spring sale")
+      outbound(user, domain, subject: "Spring sale", test_mode: true)
+
+      assert [row] = EmailProvider.Mail.sends_by_day_and_subject(domain)
+      assert row.sent == 1
+    end
+
+    test "opens divide by the delivered mail that carried a pixel", %{user: user, domain: domain} do
+      [first, _second] = for _ <- 1..2, do: outbound(user, domain, subject: "Spring sale")
+      outbound(user, domain, subject: "Spring sale", tracked: false)
+      outbound(user, domain, subject: "Spring sale", status: "failed", delivered_at: nil)
+      hit(first, domain, "opened", false)
+
+      assert [row] = EmailProvider.Mail.sends_by_day_and_subject(domain)
+      assert row.sent == 4
+      assert row.delivered == 3
+      # Neither the bounce nor the untracked message could ever record an
+      # open, and neither is in the denominator.
+      assert row.opens_measured == 2
+      assert row.opened == 1
+      assert row.read_opened == 1
+      assert row.open_rate == 50.0
+    end
+
+    test "a machine's open is counted in the total and not in the reader share", %{
+      user: user,
+      domain: domain
+    } do
+      first = outbound(user, domain, subject: "Spring sale")
+      second = outbound(user, domain, subject: "Spring sale")
+      hit(first, domain, "opened", true)
+      hit(second, domain, "opened", false)
+
+      assert [row] = EmailProvider.Mail.sends_by_day_and_subject(domain)
+      assert row.opened == 2
+      assert row.read_opened == 1
+      assert row.open_rate == 100.0
+      assert row.read_open_rate == 50.0
+    end
+
+    test "the window bounds on the day of sending", %{user: user, domain: domain} do
+      outbound(user, domain, subject: "Old line", sent_at: days_ago(40))
+      outbound(user, domain, subject: "New line")
+
+      assert [%{subject: "New line"}] = EmailProvider.Mail.sends_by_day_and_subject(domain)
+      assert length(EmailProvider.Mail.sends_by_day_and_subject(domain, days: :all)) == 2
+    end
+
+    test "the newest rows, capped", %{user: user, domain: domain} do
+      for n <- 0..3, do: outbound(user, domain, subject: "Line #{n}", sent_at: days_ago(n))
+
+      rows = EmailProvider.Mail.sends_by_day_and_subject(domain, limit: 2)
+
+      assert Enum.map(rows, & &1.subject) == ["Line 0", "Line 1"]
+    end
+
+    test "the page shows the table", %{user: user, domain: domain, conn: conn} do
+      for _ <- 1..3, do: outbound(user, domain, subject: "Spring sale")
+      outbound(user, domain, subject: "Spring sale", status: "failed", delivered_at: nil)
+
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "By day and subject"
+      assert body =~ "Spring sale"
+      assert body =~ "1 failed"
+      assert body =~ "75.0%"
+    end
+
+    test "a domain that has sent nothing says so", %{domain: domain, conn: conn} do
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+      assert body =~ "Nothing sent in this period."
     end
   end
 end
