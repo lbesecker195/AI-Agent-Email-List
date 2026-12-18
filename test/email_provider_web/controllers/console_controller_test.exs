@@ -478,10 +478,11 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
 
       body = conn |> get("/domains/#{domain.name}") |> html_response(200)
 
-      # The reader rate leads, with the machine-inclusive count beside it so
+      # The figure other providers publish leads, so a sender can compare it
+      # with what they are used to, and the reader share sits beside it so
       # the gap is visible rather than hidden.
-      assert body =~ "50.0%"
-      assert body =~ "2 of them · 3 counting machines"
+      assert body =~ "75.0%"
+      assert body =~ "3 messages · 2 of them a reader's"
     end
 
     test "an unclassified hit counts in the headline total but not as a reader", %{
@@ -1465,6 +1466,11 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
           status: "sent",
           folder: "sent",
           test_mode: Keyword.get(opts, :test_mode, false),
+          # Mail that carried the instrument, which is what the rates divide
+          # by. `tracked: false` is the message sent before this domain
+          # tracked anything: deliverable, but never openable.
+          tracking_opens: Keyword.get(opts, :tracked, true),
+          tracking_clicks: Keyword.get(opts, :tracked, true),
           delivered_at: Keyword.get(opts, :delivered_at, now),
           inserted_at: now,
           updated_at: now
@@ -1526,7 +1532,11 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       assert row.day == Date.add(Date.utc_today(), -3)
     end
 
-    test "machines are counted apart from readers, day by day", %{user: user, domain: domain} do
+    test "machines are counted apart from readers, day by day", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
       gateway = delivered(user, domain)
       reader = delivered(user, domain)
 
@@ -1542,6 +1552,14 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       assert row.open_rate == 100.0
       assert row.read_open_rate == 50.0
       assert row.read_click_rate == 50.0
+
+      # The row leads with every fetch, which is the figure other providers
+      # publish, and carries the reader share beside it. A machine's open is
+      # counted, not discarded.
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "100.0%"
+      assert body =~ "· 1 read"
     end
 
     test "the chosen period bounds the rows", %{user: user, domain: domain} do
@@ -1635,6 +1653,74 @@ defmodule EmailProviderWeb.ConsoleControllerTest do
       body = conn |> get("/domains/#{domain.name}") |> html_response(200)
 
       assert body =~ "No mail delivered in this period."
+    end
+
+    test "mail that carried no pixel is left out of the denominator", %{
+      user: user,
+      domain: domain
+    } do
+      # Delivered before this domain tracked anything, so there was no pixel
+      # in it and no open was ever possible. Counting it is dividing by an
+      # impossibility, and it is what made a real campaign read 2.7%.
+      for _ <- 1..3, do: delivered(user, domain, tracked: false)
+      opened = delivered(user, domain)
+      hit(opened, domain, "opened", false)
+
+      engagement = EmailProvider.Mail.engagement(domain)
+
+      assert engagement.delivered == 4
+      assert engagement.opens_measured == 1
+      assert engagement.read_opened == 1
+      assert engagement.read_open_rate == 100.0
+
+      assert [row] = EmailProvider.Mail.engagement_by_day(domain)
+      assert row.delivered == 4
+      assert row.opens_measured == 1
+      assert row.read_open_rate == 100.0
+    end
+
+    test "the page shows what could be measured beside what was sent", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      for _ <- 1..3, do: delivered(user, domain, tracked: false)
+      delivered(user, domain)
+
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "1 carried a pixel"
+      assert body =~ "1 of 4"
+    end
+
+    test "a domain whose mail all went out untracked has no rate, not nought", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      delivered(user, domain, tracked: false)
+
+      engagement = EmailProvider.Mail.engagement(domain)
+
+      assert engagement.delivered == 1
+      assert engagement.opens_measured == 0
+      assert engagement.read_open_rate == nil
+
+      body = conn |> get("/domains/#{domain.name}") |> html_response(200)
+
+      assert body =~ "—"
+      refute body =~ "0.0%"
+    end
+
+    test "clicks divide by the mail whose links were rewritten", %{user: user, domain: domain} do
+      delivered(user, domain, tracked: false)
+      clicked = delivered(user, domain)
+      hit(clicked, domain, "clicked", false)
+
+      engagement = EmailProvider.Mail.engagement(domain)
+
+      assert engagement.clicks_measured == 1
+      assert engagement.read_click_rate == 100.0
     end
 
     test "mail with no subject is one row, named as such", %{

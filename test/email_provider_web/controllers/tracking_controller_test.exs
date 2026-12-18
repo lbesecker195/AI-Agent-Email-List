@@ -231,6 +231,32 @@ defmodule EmailProviderWeb.TrackingControllerTest do
       refute Map.has_key?(payload, "automated-reason")
     end
 
+    test "a pixel fetched through Gmail's proxy is the recipient opening it", %{
+      conn: conn,
+      user: user,
+      domain: domain
+    } do
+      # Gmail never lets our server see the recipient: it fetches the pixel
+      # itself, when the message is displayed, and caches the result. We
+      # counted that as a machine, which meant no open from Gmail or Google
+      # Workspace could ever be a reader's.
+      {message, html} = deliver(user, domain, %{"o:tracking-opens" => "yes"})
+      delivered_ago(message, 600)
+      [token] = tokens(html, "o")
+
+      conn
+      |> put_req_header(
+        "user-agent",
+        "Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)"
+      )
+      |> get("/o/#{token}")
+
+      payload = event(domain, "opened").payload
+
+      assert payload["automated"] == false
+      refute Map.has_key?(payload, "automated-reason")
+    end
+
     test "the same browser, six seconds after delivery, is not", %{
       conn: conn,
       user: user,
