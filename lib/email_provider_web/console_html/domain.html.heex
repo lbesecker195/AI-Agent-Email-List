@@ -112,6 +112,101 @@
     </p>
   </div>
 
+  <h2>Day by day, and by subject</h2>
+
+  <%!--
+    Each row is a cohort, not a day's activity: the mail delivered that day,
+    and everything that has happened to it since. Counting an open on the day
+    it arrived instead would divide today's opens by today's sends, which is a
+    ratio of two unrelated numbers — mail delivered on Tuesday is read on
+    Thursday.
+  --%>
+  <form method="get" action={"/domains/#{@domain.name}"} class="searchbar">
+    <label for="days" class="visually-hidden">How far back</label>
+    <select id="days" name="days" onchange="this.form.submit()">
+      <option value="7" selected={@window == 7}>Last 7 days</option>
+      <option value="30" selected={@window == 30}>Last 30 days</option>
+      <option value="90" selected={@window == 90}>Last 90 days</option>
+      <option value="all" selected={@window == :all}>All time</option>
+    </select>
+    <noscript><button type="submit" class="secondary">Show</button></noscript>
+  </form>
+
+  <div class="card">
+    <h3>By day</h3>
+    <div :if={@by_day != []} class="scroll">
+      <table>
+        <tr>
+          <th>Day (UTC)</th>
+          <th>Delivered</th>
+          <th>Opened</th>
+          <th>Open rate</th>
+          <th>Clicked</th>
+          <th>Click rate</th>
+        </tr>
+        <tr :for={row <- @by_day}>
+          <td class="mono">{row.day}</td>
+          <td>{row.delivered}</td>
+          <td>{row.read_opened}</td>
+          <td>{rate(row.read_open_rate)}</td>
+          <td>{row.read_clicked}</td>
+          <td>{rate(row.read_click_rate)}</td>
+        </tr>
+      </table>
+    </div>
+
+    <p :if={@by_day == []} class="hint" style="margin: 0">
+      No mail delivered in this period.
+    </p>
+
+    <p class="hint" style="margin: 1rem 0 0">
+      Readers only, as above; the machine-inclusive totals are in the card at
+      the top of this section. A day with nothing delivered is left out rather
+      than shown as a row of noughts. The newest rows understate, always: mail
+      delivered an hour ago has not had time to be read, and a day's figures
+      settle over the two or three days after it.
+    </p>
+  </div>
+
+  <div class="card">
+    <h3>By subject</h3>
+    <div :if={@by_subject != []} class="scroll">
+      <table>
+        <tr>
+          <th>Subject</th>
+          <th>Delivered</th>
+          <th>Opened</th>
+          <th>Open rate</th>
+          <th>Clicked</th>
+          <th>Click rate</th>
+        </tr>
+        <tr :for={row <- @by_subject}>
+          <td>
+            <a :if={row.subject not in [nil, ""]} href={box_url("sent", row.subject)}>
+              {row.subject}
+            </a>
+            <span :if={row.subject in [nil, ""]} class="hint">No subject</span>
+          </td>
+          <td>{row.delivered}</td>
+          <td>{row.read_opened}</td>
+          <td>{rate(row.read_open_rate)}</td>
+          <td>{row.read_clicked}</td>
+          <td>{rate(row.read_click_rate)}</td>
+        </tr>
+      </table>
+    </div>
+
+    <p :if={@by_subject == []} class="hint" style="margin: 0">
+      No mail delivered in this period.
+    </p>
+
+    <p class="hint" style="margin: 1rem 0 0">
+      Busiest lines first, twenty at most. A subject is a row however many
+      recipients it went to, so this is the readout for whether a line earns
+      its opens. Each links to the mail it counts.
+    </p>
+  </div>
+
   <form action={"/domains/#{@domain.name}/tracking"} method="post">
     <label class="choice" style="margin-bottom:0.5rem">
       <input type="checkbox" name="tracking_opens" value="yes" checked={@domain.tracking_opens} />

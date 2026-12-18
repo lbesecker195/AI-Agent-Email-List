@@ -52,22 +52,40 @@ defmodule EmailProviderWeb.ConsoleController do
     end
   end
 
-  def domain(conn, %{"name" => name}) do
+  def domain(conn, %{"name" => name} = params) do
     case Domains.get_user_domain(conn.assigns.current_user, name) do
       nil ->
         conn |> put_flash(:error, "No such domain.") |> redirect(to: "/domains")
 
       domain ->
         mailboxes = Domains.list_mailboxes(domain)
+        window = engagement_window(params)
 
         render(conn, :domain,
           domain: domain,
           records: Domains.dns_records(domain),
           warmup: Warmup.status(domain),
           engagement: Mail.engagement(domain),
+          window: window,
+          by_day: Mail.engagement_by_day(domain, days: window),
+          by_subject: Mail.engagement_by_subject(domain, days: window),
           mailboxes: mailboxes,
           totals: Mail.mailbox_totals(conn.assigns.current_user, domain, mailboxes)
         )
+    end
+  end
+
+  # A fixed set rather than whatever arrives in the query string: the value
+  # reaches a date calculation, and an unrecognised one shows the default
+  # month rather than erroring, since a mistyped URL is not worth a 400.
+  @windows %{"7" => 7, "30" => 30, "90" => 90, "all" => :all}
+
+  defp engagement_window(params) do
+    with value when is_binary(value) <- Map.get(params, "days"),
+         window when not is_nil(window) <- Map.get(@windows, value) do
+      window
+    else
+      _ -> 30
     end
   end
 
