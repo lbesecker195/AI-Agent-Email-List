@@ -485,9 +485,37 @@ defmodule EmailProvider.Mail do
   # A 5xx is the server telling us not to try again. A 4xx is worth a retry.
   defp permanent_failure?(description), do: Regex.match?(~r/\b5\d\d\b/, description)
 
-  defp bounce?(description) do
+  @doc """
+  Whether a permanent failure means the recipient does not exist.
+
+  Public because it decides who goes on a list with no way back, and a
+  decision like that should be readable and testable on its own rather
+  than only reachable through a delivery attempt.
+  """
+  def bounce?(description) do
     Regex.match?(
       ~r/\b(550|551|553|554)\b|no such user|user unknown|mailbox unavailable/i,
+      description
+    ) and not sender_fault?(description)
+  end
+
+  # A 5xx can mean "there is no such person" or "we do not like you". Only
+  # the first is the recipient's problem, and only the first belongs on a
+  # suppression list.
+  #
+  # Gmail refuses on IP reputation with "550-5.7.1 ... the very low
+  # reputation of the sending IP", which matched the 550 above and filed a
+  # live mailbox as a dead one. On 18 December 2026 that suppressed 2,066
+  # good addresses for one sender against 63 genuinely dead ones, 332 of
+  # them people who had already opened or clicked. The asymmetry is the
+  # argument: keeping a dead address costs one more bounce, and suppressing
+  # a live one costs the customer permanently, because the list has no way
+  # back. So anything that reads as our fault is left off it. The message
+  # still fails and still records a failed event - it just does not convict
+  # the recipient of not existing.
+  defp sender_fault?(description) do
+    Regex.match?(
+      ~r/\b5\.7\.\d+\b|reputation|blocked|blocklist|blacklist|spam|policy|rate limit|too many|unauthenticated|not authori[sz]ed/i,
       description
     )
   end

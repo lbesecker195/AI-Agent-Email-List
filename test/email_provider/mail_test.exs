@@ -676,14 +676,16 @@ defmodule EmailProvider.MailTest do
     end
 
     test "begin keeps what came after it", %{domain: domain, at: at} do
-      events = Mail.list_events(domain, %{"event" => "opened", "begin" => DateTime.to_iso8601(at.(13))})
+      events =
+        Mail.list_events(domain, %{"event" => "opened", "begin" => DateTime.to_iso8601(at.(13))})
 
       assert length(events) == 2
       refute Enum.any?(events, &(&1.recipient == "reader-10@elsewhere.test"))
     end
 
     test "end keeps what came before it", %{domain: domain, at: at} do
-      events = Mail.list_events(domain, %{"event" => "opened", "end" => DateTime.to_iso8601(at.(13))})
+      events =
+        Mail.list_events(domain, %{"event" => "opened", "end" => DateTime.to_iso8601(at.(13))})
 
       assert [event] = events
       assert event.recipient == "reader-10@elsewhere.test"
@@ -718,6 +720,56 @@ defmodule EmailProvider.MailTest do
         })
 
       assert length(events) == 2
+    end
+  end
+
+  describe "bounce?/1" do
+    # The strings are real, taken from messages this server sent on
+    # 18 December 2026.
+
+    test "Gmail refusing on our IP reputation is not the recipient's fault" do
+      refute Mail.bounce?(
+               "550-5.7.1 [95.111.235.216] Gmail has detected that this message is " <>
+                 "likely suspicious due to the very low reputation of the sending IP " <>
+                 "address. To best protect our users from spam, the message has been blocked."
+             )
+    end
+
+    test "a host blocked for policy is not the recipient's fault" do
+      refute Mail.bounce?("554 5.7.1 Service unavailable; Client host blocked")
+    end
+
+    test "an unauthenticated sender is not the recipient's fault" do
+      refute Mail.bounce?("550 5.7.26 Unauthenticated email is not accepted")
+    end
+
+    test "being told we send too fast is not the recipient's fault" do
+      refute Mail.bounce?("550 5.7.1 Rate limit exceeded for this sender")
+    end
+
+    test "a missing mailbox is still a bounce" do
+      assert Mail.bounce?("550 5.1.1 User unknown")
+    end
+
+    test "the plain-English forms are still bounces" do
+      assert Mail.bounce?("550 No such user here")
+      assert Mail.bounce?("551 User unknown in local recipient table")
+      assert Mail.bounce?("550 Mailbox unavailable")
+    end
+
+    test "a rejected recipient address is still a bounce" do
+      assert Mail.bounce?(
+               "550 5.1.1 <nobody@example.test>: Recipient address rejected: " <>
+                 "User unknown in virtual mailbox table"
+             )
+    end
+
+    test "a deferral is not a bounce" do
+      refute Mail.bounce?("451 4.7.500 Server busy. Please try again later")
+    end
+
+    test "the word spam anywhere means it was about us" do
+      refute Mail.bounce?("550 Message rejected as spam")
     end
   end
 end
