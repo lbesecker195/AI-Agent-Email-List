@@ -352,6 +352,9 @@ What has arrived. `GET /v3/:domain/messages?direction=inbound`, and
 *Receiving needs the `MX` record published, which is a separate step from
 sending. If the inbox is empty and no MX is verified, that is why.*
 
+*A message whose `from` is an empty string is a bounce or an automatic reply.
+Read it, and never answer it automatically: that is how mail loops start.*
+
 ### /whathappened <message>
 `GET /v3/:domain/events?recipient=…`, newest first. Translate the event chain
 rather than dumping it: accepted then delivered is a success, accepted then

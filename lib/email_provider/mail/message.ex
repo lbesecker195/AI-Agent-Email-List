@@ -99,10 +99,29 @@ defmodule EmailProvider.Mail.Message do
       :tracking_opens,
       :tracking_clicks
     ])
-    |> validate_required([:domain_id, :direction, :storage_key, :sender])
+    |> validate_required([:domain_id, :direction, :storage_key])
+    |> validate_sender()
     |> validate_inclusion(:direction, ~w(outbound inbound))
     |> validate_inclusion(:status, @statuses)
     |> validate_inclusion(:folder, ~w(inbox spam), allow_nil: true)
     |> unique_constraint(:storage_key)
+  end
+
+  # Bounces and automatic replies arrive with `MAIL FROM:<>`: an empty return
+  # address, which RFC 5321 requires of them so that nothing answers a bounce
+  # with another bounce. Requiring a sender here refused every one of them.
+  #
+  # Kept as "" rather than nil, because that is what the other server said and
+  # the column is not nullable. cast/3 reads "" as "not given" and drops it, so
+  # it is put back. A sender nobody supplied at all is still an error, and so
+  # is an empty one on mail we send.
+  defp validate_sender(changeset) do
+    given = Map.get(changeset.params, "sender", get_field(changeset, :sender))
+
+    if given == "" and get_field(changeset, :direction) == "inbound" do
+      put_change(changeset, :sender, "")
+    else
+      validate_required(changeset, [:sender])
+    end
   end
 end

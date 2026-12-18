@@ -12,7 +12,7 @@
         <p style="margin: 0 0 0.5rem">
           <strong>{if @message.direction == "outbound", do: "To", else: "From"}</strong>
           <br />
-          <code class="mono">{if @message.direction == "outbound", do: Enum.join(@message.recipients, ", "), else: @message.sender}</code>
+          <code class="mono">{EmailProvider.Mail.correspondent(@message)}</code>
         </p>
         <p :if={@message.direction == "outbound" && @message.cc != []} style="margin: 0 0 0.5rem">
           <strong>Cc</strong>

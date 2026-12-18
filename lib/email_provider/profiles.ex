@@ -247,7 +247,8 @@ defmodule EmailProvider.Profiles do
   defp per_day(%{total: total, active_days: days}), do: Float.round(total / days, 1)
 
   # Who the account actually talks to: recipients of what it sent, senders of
-  # what it received, counted together.
+  # what it received, counted together. A bounce has no sender, and nobody
+  # corresponds with an empty address.
   defp top_correspondents(uid) do
     outbound =
       from m in Message,
@@ -256,7 +257,7 @@ defmodule EmailProvider.Profiles do
 
     inbound =
       from m in Message,
-        where: m.user_id == ^uid and m.direction == "inbound" and not is_nil(m.sender),
+        where: m.user_id == ^uid and m.direction == "inbound" and m.sender != "",
         select: %{address: m.sender}
 
     combined = union_all(outbound, ^inbound)

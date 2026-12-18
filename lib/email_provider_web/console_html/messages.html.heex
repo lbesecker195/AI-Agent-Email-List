@@ -94,9 +94,7 @@
         </td>
         <td :if={@box == "all"}>{message.direction}</td>
         <td class="mono">
-          {if message.direction == "outbound",
-            do: Enum.join(message.recipients, ", "),
-            else: message.sender}
+          {EmailProvider.Mail.correspondent(message)}
         </td>
         <td>
           <a href={"/messages/#{message.id}"}>{message.subject}</a>

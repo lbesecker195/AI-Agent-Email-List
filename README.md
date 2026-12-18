@@ -462,6 +462,13 @@ and that every endpoint the file advertises is really routed.
 `message` or as parsed fields. `GET /v1/inbound/:domain/spam` lists what
 screening filed away.
 
+Bounces and automatic replies arrive with an empty envelope sender
+(`MAIL FROM:<>`). They are stored like any other message, and the API, webhooks
+and routes report their `from` or `sender` as `""`. The address the message
+gives itself is in its `From` header. Never answer such a message
+automatically: an empty sender is how a mail server says not to, and ignoring
+it is how mail loops start.
+
 ## Automatic warmup
 
 A new domain that opens at full volume gets filtered, so every domain climbs a

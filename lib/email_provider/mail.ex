@@ -692,6 +692,28 @@ defmodule EmailProvider.Mail do
     end
   end
 
+  @doc """
+  Who a message is with, for a person reading a list of them: the recipients
+  of mail that went out, the sender of mail that came in.
+
+  A bounce has no envelope sender, so it is shown under its `From` header,
+  which is where "Mail Delivery Subsystem" is written. For display only. The
+  API and the webhooks report the empty sender as it is, because a program
+  that answers mail has to be able to see that there is nobody to answer.
+  """
+  @spec correspondent(Message.t()) :: String.t()
+  def correspondent(%Message{direction: "outbound", recipients: recipients}),
+    do: Enum.join(recipients, ", ")
+
+  def correspondent(%Message{sender: ""} = message) do
+    case header(message, "from") do
+      value when is_binary(value) and value != "" -> value
+      _ -> "(no sender)"
+    end
+  end
+
+  def correspondent(%Message{sender: sender}), do: sender
+
   def get_message(%Domain{id: id}, storage_key) do
     Repo.one(from m in Message, where: m.domain_id == ^id and m.storage_key == ^storage_key)
   end
@@ -738,6 +760,10 @@ defmodule EmailProvider.Mail do
 
   `"from"` is nil when an inbound message reached the domain without naming
   one of its addresses (a Bcc, a forward); the person has to choose one.
+
+  `"to"` is nil when the message has no envelope sender. That is how a bounce
+  or an automatic reply says not to answer it, so nothing is suggested, not
+  even its `Reply-To`.
   """
   @spec reply_draft(Message.t()) :: map()
   def reply_draft(%Message{domain: %Domain{} = domain} = message) do
@@ -784,6 +810,8 @@ defmodule EmailProvider.Mail do
   defp reply_to(%Message{direction: "outbound", recipients: recipients}),
     do: Enum.join(recipients, ", ")
 
+  defp reply_to(%Message{sender: ""}), do: nil
+
   defp reply_to(%Message{} = message) do
     case header(message, "reply-to") do
       value when is_binary(value) and value != "" -> value
@@ -815,8 +843,11 @@ defmodule EmailProvider.Mail do
         line -> "> " <> line
       end)
 
-    "On #{date}, #{message.sender} wrote:\n#{quoted}"
+    "On #{date}, #{quoted_author(message)} wrote:\n#{quoted}"
   end
+
+  defp quoted_author(%Message{direction: "outbound", sender: sender}), do: sender
+  defp quoted_author(%Message{} = message), do: correspondent(message)
 
   # An inbound message's headers came from a stranger. The parser has already
   # unfolded them onto one line, but a reply puts them back on the wire, so any
@@ -1340,7 +1371,8 @@ defmodule EmailProvider.Mail do
   # Searched across what a person would recognise a message by: who it was
   # with, what it was called, what it said. Recipients and cc are arrays, so
   # they are flattened to a string for the comparison rather than unnested,
-  # which would multiply the rows being counted.
+  # which would multiply the rows being counted. A bounce has no sender and is
+  # listed under its From header, so that is what finds it.
   defp matching(query, term) when is_binary(term) do
     case String.trim(term) do
       "" ->
@@ -1353,6 +1385,7 @@ defmodule EmailProvider.Mail do
           where:
             ilike(m.subject, ^pattern) or
               ilike(m.sender, ^pattern) or
+              (m.sender == "" and ilike(fragment("?->>'from'", m.headers), ^pattern)) or
               ilike(m.body_text, ^pattern) or
               ilike(m.body_html, ^pattern) or
               ilike(fragment("array_to_string(?, ' ')", m.recipients), ^pattern) or

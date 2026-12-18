@@ -337,6 +337,20 @@ defmodule EmailProvider.ProfilesTest do
       assert top.messages == 2
     end
 
+    test "a bounce is received mail but not a correspondent", %{user: user, domain: domain} do
+      Mail.receive_message(domain, %{
+        sender: "",
+        recipients: ["ada@#{domain.name}"],
+        subject: "Undeliverable",
+        text: "Your message was not delivered."
+      })
+
+      signals = Profiles.signals(user)
+
+      assert signals.received == 1
+      assert signals.top_correspondents == []
+    end
+
     test "body excerpts are capped", %{user: user, domain: domain} do
       long = String.duplicate("x", 5_000)
       Mail.send_message(user, domain, send_params(domain, %{"text" => long}))

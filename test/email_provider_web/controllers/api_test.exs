@@ -699,6 +699,30 @@ defmodule EmailProviderWeb.ApiTest do
       assert body["item"]["folder"] == "inbox"
       assert body["item"]["direction"] == "inbound"
     end
+
+    test "a bounce is stored, and says plainly that it has no sender", %{
+      conn: conn,
+      domain: domain
+    } do
+      # Parsed fields from a forwarder, which passes the empty envelope sender
+      # on as it found it.
+      created =
+        conn
+        |> post("/v1/inbound/#{domain.name}", %{
+          "sender" => "",
+          "recipient" => "inbox@#{domain.name}",
+          "subject" => "Undeliverable",
+          "body-plain" => "Your message was not delivered."
+        })
+        |> json_response(201)
+
+      assert created["item"]["from"] == ""
+
+      listed =
+        conn |> get("/v3/#{domain.name}/messages?direction=inbound") |> json_response(200)
+
+      assert [%{"from" => "", "subject" => "Undeliverable"}] = listed["items"]
+    end
   end
 
   describe "accounts" do
