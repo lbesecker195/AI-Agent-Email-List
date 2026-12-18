@@ -136,6 +136,10 @@
     it arrived instead would divide today's opens by today's sends, which is a
     ratio of two unrelated numbers — mail delivered on Tuesday is read on
     Thursday.
+
+    The first table is the exception, and deliberately so: it groups on the
+    day mail was sent, because mail that never arrived has no other date to
+    be filed under and dropping it would hide every delivery failure.
   --%>
   <form method="get" action={"/domains/#{@domain.name}"} class="searchbar">
     <label for="days" class="visually-hidden">How far back</label>
@@ -147,6 +151,88 @@
     </select>
     <noscript><button type="submit" class="secondary">Show</button></noscript>
   </form>
+
+  <div class="card">
+    <h3>By day and subject</h3>
+    <div :if={@by_send != []} class="scroll">
+      <table>
+        <tr>
+          <th>Day sent (UTC)</th>
+          <th>Subject</th>
+          <th>Sent</th>
+          <th>Delivered</th>
+          <th>Opened</th>
+          <th>Open rate</th>
+          <th>Clicked</th>
+          <th>Click rate</th>
+        </tr>
+        <tr :for={row <- @by_send}>
+          <td class="mono">{row.day}</td>
+          <td>
+            <a :if={row.subject not in [nil, ""]} href={box_url("sent", row.subject)}>
+              {row.subject}
+            </a>
+            <span :if={row.subject in [nil, ""]} class="hint">No subject</span>
+          </td>
+          <td>
+            {row.sent}
+            <span :if={shortfall(row) != ""} class="hint">· {shortfall(row)}</span>
+          </td>
+          <td>
+            {row.delivered}
+            <span :if={row.delivered != row.sent} class="hint">· {rate(row.delivery_rate)}</span>
+          </td>
+          <td>
+            {row.opened}
+            <span :if={row.opened > 0} class="hint">· {row.read_opened} read</span>
+          </td>
+          <td>
+            {rate(row.open_rate)}
+            <span :if={row.opens_measured != row.delivered} class="hint">
+              of {row.opens_measured}
+            </span>
+          </td>
+          <td>
+            {row.clicked}
+            <span :if={row.clicked > 0} class="hint">· {row.read_clicked} read</span>
+          </td>
+          <td>
+            {rate(row.click_rate)}
+            <span :if={row.clicks_measured != row.delivered} class="hint">
+              of {row.clicks_measured}
+            </span>
+          </td>
+        </tr>
+      </table>
+    </div>
+
+    <p :if={@by_send == []} class="hint" style="margin: 0">
+      Nothing sent in this period.
+    </p>
+
+    <p class="hint" style="margin: 1rem 0 0">
+      One row for every day a subject line went out, newest first and fifty at
+      most, so a line sent again on Wednesday is a second row rather than
+      added to Tuesday's. This is the only table here counting mail that
+      <em>left</em> rather than mail that arrived, which is why failures
+      appear on it at all: a message that bounced has no delivery date and
+      cannot be filed under one. Read the delivered figure before the open
+      rate — a line that went to four hundred addresses and reached ninety of
+      them has a list problem, not a subject-line problem, and the two tables
+      below cannot tell you which you have.
+    </p>
+
+    <p class="hint" style="margin: 0.5rem 0 0">
+      <em>Refused</em> means content screening stopped the message before it
+      was ever queued; <em>failed</em> means it was sent and the receiving
+      side would not take it; <em>in flight</em> is the remainder, still on
+      its way. <em>of n</em> beside a rate is the delivered mail that carried
+      the instrument, and the rate divides by that rather than by everything
+      delivered. Because the day here is the day of sending, mail sent before
+      midnight and delivered after it lands a day earlier on this table than
+      on the next one, so the two are not meant to reconcile row for row.
+    </p>
+  </div>
 
   <div class="card">
     <h3>By day</h3>

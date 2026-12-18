@@ -37,6 +37,21 @@ defmodule EmailProviderWeb.ConsoleHTML do
   def measured(measured, delivered), do: "#{measured} of #{delivered}"
 
   @doc """
+  What became of the mail on a row that did not arrive, or an empty string.
+
+  Three ways a send can miss: screening refused it before it ever reached a
+  queue, a delivery attempt failed, or it is still on its way. Only the ones
+  that happened are named, because `0 failed · 0 refused · 0 in flight`
+  against every row that simply worked is noise obscuring the handful of rows
+  where something went wrong.
+  """
+  def shortfall(row) do
+    [{row.failed, "failed"}, {row.rejected, "refused"}, {row.in_flight, "in flight"}]
+    |> Enum.filter(fn {count, _word} -> count > 0 end)
+    |> Enum.map_join(" · ", fn {count, word} -> "#{count} #{word}" end)
+  end
+
+  @doc """
   A link to one box of the inbox, carrying the search term with it.
 
   Built here rather than in the template because a URL assembled out of

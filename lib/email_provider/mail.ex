@@ -1070,6 +1070,116 @@ defmodule EmailProvider.Mail do
     |> Enum.map(&with_rates/1)
   end
 
+  @sends_rows 50
+
+  @doc """
+  Every send broken out by the day it went and the subject it went under.
+
+  One row for each unique pair, which is as near as this service gets to a
+  campaign: a thousand messages sent on Tuesday under one line is one row, and
+  the same line sent again on Wednesday is a second.
+
+  Where `engagement_by_day/2` and `engagement_by_subject/2` count mail that
+  arrived, this counts mail that left, and two consequences follow.
+
+    * **Failures are here and nowhere else.** A message that bounced has no
+      delivery date, so a table grouped on one cannot show it. Sent,
+      delivered, failed and refused sit on the same row as the opens, which is
+      what makes this the table to read when a campaign disappointed: a poor
+      delivery rate and a poor open rate are different problems with different
+      fixes, and the other tables cannot tell them apart.
+    * **The day is the day it was sent** - `sent_at` where there is one, and
+      the day the message was accepted otherwise, the same reckoning
+      `EmailProvider.Retention` uses. Mail sent late on Tuesday and delivered
+      after midnight is Tuesday here and Wednesday in `engagement_by_day/2`,
+      so the two tables will not add up to each other and are not meant to.
+
+  Refused mail never reached a queue: content screening stopped it, and it is
+  counted apart from mail that was sent and failed. What is left over once
+  delivered, failed and refused are taken off the send count is still in
+  flight.
+
+  Rates divide as they do everywhere else: delivery against everything sent,
+  opens and clicks against delivered mail that carried the instrument.
+
+  Newest first, at most `limit:` rows (#{@sends_rows} by default), and `days:`
+  bounds the window as it does for `engagement_by_day/2`.
+  """
+  @spec sends_by_day_and_subject(Domain.t(), keyword()) :: [map()]
+  def sends_by_day_and_subject(%Domain{id: id}, opts \\ []) do
+    limit = opts |> Keyword.get(:limit, @sends_rows) |> max(1)
+
+    query =
+      from m in Message,
+        left_join: e in Event,
+        on: e.message_id == m.id and e.type in ["opened", "clicked"],
+        where: m.domain_id == ^id and m.direction == "outbound" and m.test_mode == false,
+        group_by: [fragment("date(coalesce(?, ?))", m.sent_at, m.inserted_at), m.subject],
+        order_by: [
+          desc: fragment("date(coalesce(?, ?))", m.sent_at, m.inserted_at),
+          desc: count(m.id, :distinct),
+          asc: m.subject
+        ],
+        limit: ^limit,
+        select: %{
+          day: fragment("date(coalesce(?, ?))", m.sent_at, m.inserted_at),
+          subject: m.subject,
+          sent: count(m.id, :distinct),
+          delivered: filter(count(m.id, :distinct), not is_nil(m.delivered_at)),
+          failed: filter(count(m.id, :distinct), m.status == "failed"),
+          rejected: filter(count(m.id, :distinct), m.status == "rejected"),
+          opens_measured:
+            filter(
+              count(m.id, :distinct),
+              not is_nil(m.delivered_at) and m.tracking_opens == true
+            ),
+          clicks_measured:
+            filter(
+              count(m.id, :distinct),
+              not is_nil(m.delivered_at) and m.tracking_clicks == true
+            ),
+          opened: filter(count(m.id, :distinct), e.type == "opened"),
+          clicked: filter(count(m.id, :distinct), e.type == "clicked"),
+          read_opened:
+            filter(
+              count(m.id, :distinct),
+              e.type == "opened" and fragment("?->>'automated'", e.payload) == "false"
+            ),
+          read_clicked:
+            filter(
+              count(m.id, :distinct),
+              e.type == "clicked" and fragment("?->>'automated'", e.payload) == "false"
+            )
+        }
+
+    query
+    |> sends_window(Keyword.get(opts, :days, @engagement_window))
+    |> Repo.all()
+    |> Enum.map(&with_send_rates/1)
+  end
+
+  # Bounded on the same clock the rows are grouped by, so a window never
+  # shows a day in part.
+  defp sends_window(query, days) do
+    case window_start(days) do
+      nil ->
+        query
+
+      since ->
+        from [m] in query,
+          where: fragment("coalesce(?, ?)", m.sent_at, m.inserted_at) >= ^since
+    end
+  end
+
+  defp with_send_rates(row) do
+    row
+    |> with_rates()
+    |> Map.merge(%{
+      in_flight: row.sent - row.delivered - row.failed - row.rejected,
+      delivery_rate: rate(row.delivered, row.sent)
+    })
+  end
+
   # One query, not two: the left join lets a message with no hits still count
   # towards delivered, and `count(distinct m.id) filter (...)` counts the
   # messages that were opened rather than the opens, so reopening a message
