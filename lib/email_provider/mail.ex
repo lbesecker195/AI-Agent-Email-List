@@ -860,6 +860,7 @@ defmodule EmailProvider.Mail do
     |> filter_by(:recipient, filters["recipient"])
     |> filter_by_tag(filters["tag"])
     |> filter_since(filters["begin"])
+    |> filter_until(filters["end"])
     |> Repo.all()
   end
 
@@ -875,6 +876,20 @@ defmodule EmailProvider.Mail do
   defp filter_since(query, value) do
     case Params.parse_datetime(value) do
       {:ok, datetime} -> from(e in query, where: e.occurred_at >= ^datetime)
+      :error -> query
+    end
+  end
+
+  defp filter_until(query, nil), do: query
+
+  # `begin` alone cannot walk a history: results come back newest-first and
+  # capped, so asking for "everything since January" returns the newest 300
+  # and there is no way to ask for the 300 before those. An upper bound is
+  # what makes the window closed, and a closed window can be stepped
+  # backwards until it runs dry.
+  defp filter_until(query, value) do
+    case Params.parse_datetime(value) do
+      {:ok, datetime} -> from(e in query, where: e.occurred_at <= ^datetime)
       :error -> query
     end
   end
