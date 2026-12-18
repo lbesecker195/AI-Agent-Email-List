@@ -515,7 +515,7 @@ defmodule EmailProvider.Mail do
   # the recipient of not existing.
   defp sender_fault?(description) do
     Regex.match?(
-      ~r/\b5\.7\.\d+\b|reputation|blocked|blocklist|blacklist|spam|policy|rate limit|too many|unauthenticated|not authori[sz]ed/i,
+      ~r/\b5\.7\.\d+\b|reputation|blocked|blocklist|blacklist|spam|polic(y|ies)|rate limit|too many|unauthenticated|not authori[sz]ed/i,
       description
     )
   end

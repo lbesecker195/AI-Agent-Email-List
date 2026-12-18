@@ -768,6 +768,17 @@ defmodule EmailProvider.MailTest do
       refute Mail.bounce?("451 4.7.500 Server busy. Please try again later")
     end
 
+    test "a policy block is not the recipient's fault, singular or plural" do
+      # Mimecast says "policies". The first version of this rule matched
+      # only "policy", so 554s from one of the larger mail filters kept
+      # being filed as dead mailboxes.
+      refute Mail.bounce?(
+               "554 Email rejected due to security policies - https://community.mimecast.com"
+             )
+
+      refute Mail.bounce?("550 5.7.1 Message rejected due to local policy")
+    end
+
     test "the word spam anywhere means it was about us" do
       refute Mail.bounce?("550 Message rejected as spam")
     end
