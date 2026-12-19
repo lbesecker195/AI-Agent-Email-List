@@ -437,7 +437,7 @@ defmodule EmailProvider.Mail do
 
   defp handle_failure(%Message{} = message, reason) do
     description = inspect(reason)
-    permanent? = permanent_failure?(description) or message.attempts >= @max_attempts
+    permanent? = permanent?(reason, description) or message.attempts >= @max_attempts
 
     if permanent? do
       message
@@ -482,8 +482,25 @@ defmodule EmailProvider.Mail do
     end
   end
 
+  # The SMTP client already made this call, so ask it rather than reading
+  # its own rendering back. `inspect/1` flattens the tuple into a string and
+  # the string is where the trouble starts.
+  @doc false
+  def permanent?({:temporary_failure, _host, _reply}, _description), do: false
+  def permanent?({:permanent_failure, _host, _reply}, _description), do: true
+  def permanent?(_reason, description), do: permanent_failure?(description)
+
   # A 5xx is the server telling us not to try again. A 4xx is worth a retry.
-  defp permanent_failure?(description), do: Regex.match?(~r/\b5\d\d\b/, description)
+  #
+  # The code is the first number on a reply line. `\b5\d\d\b` did not say
+  # that, so it found the "500" inside the enhanced status code of
+  # "451 4.7.500 Server busy" - which is how Microsoft defers. Every one of
+  # those was recorded as a permanent failure and never retried, when the
+  # reply says in so many words to try again later.
+  @doc false
+  def permanent_failure?(description) do
+    Regex.match?(~r/(?:^|[\s"'(\{])5\d\d(?=[\s-]|$)/, description)
+  end
 
   @doc """
   Whether a permanent failure means the recipient does not exist.
