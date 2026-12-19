@@ -723,6 +723,38 @@ defmodule EmailProvider.MailTest do
     end
   end
 
+  describe "permanent_failure?/1 via the public predicate" do
+    # Exercised through bounce?/1, which only fires on a permanent code.
+    test "a 451 carrying 4.7.500 is not a 5xx" do
+      # The enhanced status code contains a literal "500". A bare \\b5\\d\\d\\b
+      # matched it, so Microsoft's deferral was recorded as permanent and
+      # never retried - the reply says to try again later in so many words.
+      refute Mail.permanent_failure?(
+               "451 4.7.500 Server busy. Please try again later from [95.111.235.216]"
+             )
+    end
+
+    test "a real 5xx reply is still permanent" do
+      assert Mail.permanent_failure?("550 5.1.1 User unknown")
+      assert Mail.permanent_failure?("554 5.7.1 Service unavailable")
+      assert Mail.permanent_failure?("550-5.7.1 [95.111.235.216] Gmail has detected")
+    end
+
+    test "a 4xx reply is not permanent" do
+      refute Mail.permanent_failure?("451 4.3.0 Temporary server error")
+      refute Mail.permanent_failure?("452 4.2.2 Mailbox full")
+    end
+
+    test "an address in the text does not make a failure permanent" do
+      refute Mail.permanent_failure?("421 4.4.2 timeout from [95.111.235.216]")
+    end
+
+    test "the client's own verdict wins over the rendered text" do
+      refute Mail.permanent?({:temporary_failure, ~c"1.2.3.4", "451 4.7.500 Server busy"}, "")
+      assert Mail.permanent?({:permanent_failure, ~c"1.2.3.4", "550 5.1.1 User unknown"}, "")
+    end
+  end
+
   describe "bounce?/1" do
     # The strings are real, taken from messages this server sent on
     # 18 December 2026.
